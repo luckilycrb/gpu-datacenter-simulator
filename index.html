@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>GPU 智算中心 3D 动环监控 · v19</title>
+  <title>GPU 智算中心 3D 动环监控 · v20</title>
 
   <style>
     :root {
@@ -488,6 +488,101 @@
       color: #5d9aa4;
       font-size: 8px;
       text-align: right;
+    }
+
+    /* ---------- v20：排障复盘 ---------- */
+    .review-section {
+      margin-top: 14px;
+      padding-top: 11px;
+      border-top: 1px solid rgba(74, 222, 128, 0.25);
+    }
+
+    .review-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 7px;
+    }
+
+    .review-title {
+      color: #dce8f3;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+    }
+
+    .review-meta {
+      color: #5d9aa4;
+      font-family: "Courier New", Courier, monospace;
+      font-size: 7px;
+      letter-spacing: 0.12em;
+    }
+
+    .review-total {
+      margin: 0 0 8px;
+      color: #4ade80;
+      font-family: "Courier New", Courier, monospace;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .review-sub {
+      margin: 10px 0 4px;
+      color: #dce8f3;
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    .review-steps {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .review-step {
+      margin-bottom: 7px;
+      color: #7fa6ad;
+      font-size: 9px;
+      line-height: 1.6;
+    }
+
+    .review-step-title {
+      color: #dce8f3;
+      font-weight: 600;
+    }
+
+    .review-cmd {
+      display: block;
+      margin-top: 2px;
+      padding: 3px 6px;
+      overflow-x: auto;
+      background: rgba(0, 0, 0, 0.35);
+      color: #8fd6ff;
+      font-family: "Courier New", Courier, monospace;
+      font-size: 9px;
+      white-space: nowrap;
+    }
+
+    .review-cmd.is-bad {
+      color: #ff8a8a;
+    }
+
+    .review-note {
+      margin: 6px 0 0;
+      color: #7fa6ad;
+      font-size: 9px;
+      line-height: 1.6;
+    }
+
+    .review-tip {
+      color: #facc15;
+    }
+
+    .wo-review {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(74, 222, 128, 0.25);
     }
 
     .timeline-list {
@@ -3774,6 +3869,15 @@
         <div id="workorder-list" class="wo-list"></div>
       </section>
 
+      <!-- v20：排障复盘——盲测诊断提交后展示完整排障思路（标准九步 + 本次实录 + 得分明细 + 下次注意）。 -->
+      <section id="review-section" class="review-section" aria-label="排障复盘" hidden>
+        <div class="review-head">
+          <span class="review-title">排障复盘</span>
+          <span class="review-meta">REVIEW</span>
+        </div>
+        <div id="review-body" class="review-body"></div>
+      </section>
+
       <section id="replacement-controls" class="replacement-controls" aria-label="部件更换" hidden>
         <div class="replacement-header">
           <span class="replacement-title">部件更换</span>
@@ -4415,6 +4519,263 @@
         }
         const total = Math.max(0, Math.min(100, items.reduce((s, it) => s + it.score, 0) + deductions.reduce((s, d) => s + d.points, 0)));
         return { total, items, deductions, commands: log.map((h) => ({ time: h.timestamp, command: h.command, ok: h.ok })) };
+      },
+    };
+
+    // v20：排障复盘——每次排障完成（工单关闭 / 盲测诊断提交）后展示的标准思路 +
+    // 本次实录。只读 TrainingScore 的映射与计分结果，不改计分逻辑、不改 FaultEngine、
+    // 不改已有行为。标准步骤里的命令全部来自 TrainingScore.locatingCmdsFor /
+    // componentCmdsFor / evidenceGroups 认可的命令（下表只把映射里的关键词展开成
+    // 可直接照抄的完整命令，不另编命令；命令形态与终端实际支持的用法核对过）。
+    const REVIEW_CMD_DISPLAY = Object.freeze({
+      'edac-util': 'edac-util -v',
+      'ras-mc-ctl': 'ras-mc-ctl --errors',
+      'dmidecode': 'dmidecode -t memory',
+      'dmesg': 'dmesg -T | tail -50',
+      'free': 'free -h',
+      'nvidia-smi': 'nvidia-smi',
+      'dcgmi': 'dcgmi diag -r 1',
+      'lspci': 'lspci -vv',
+      'smartctl': 'smartctl -a /dev/sda',
+      'nvme': 'nvme smart-log /dev/nvme0',
+      'lsblk': 'lsblk',
+      'iostat': 'iostat -x',
+      'df': 'df -h',
+      'du': 'du -sh /var/log',
+      'ip ': 'ip a',
+      'ip a': 'ip a',
+      'ethtool': 'ethtool eth0',
+      'ping': 'ping -c 4 8.8.8.8',
+      'mtr': 'mtr 8.8.8.8',
+      'ss': 'ss -tuln',
+      'ibstat': 'ibstat',
+      'ibv_devinfo': 'ibv_devinfo',
+      'rdma': 'rdma link show',
+      'sensors': 'sensors',
+      'ipmitool': 'ipmitool sensor list',
+      'sdr': 'ipmitool sdr elist',
+    });
+    // 证据分组标签（与 TrainingScore.evidenceGroups 的四组一致）。
+    const REVIEW_GROUP_LABELS = Object.freeze({
+      kernel: '内核日志（dmesg / journalctl）',
+      sensor: '传感器 / BMC（sensors / ipmitool / sdr）',
+      component: '部件专查',
+      business: '业务进程（ps / top / htop / pmon / systemctl）',
+    });
+    const REVIEW_GROUP_CMD = Object.freeze({
+      kernel: 'dmesg -T | tail -50',
+      sensor: 'ipmitool sensor list',
+      business: 'ps aux',
+    });
+    // 盲测诊断类别归一化（与 submitBlindDiagnosis 里的 diagnosisMap 一致）。
+    const REVIEW_BLIND_MAP = Object.freeze({ temperature: 'fan', diskfull: 'disk', ib: 'network' });
+    // 盲测故障类型 → 计分映射用的类别：oom 归内存、fan 归散热/电源/液冷、
+    // panic 无映射，用 dmesg + journalctl 兜底。
+    const REVIEW_CATEGORY_MAP = Object.freeze({
+      gpu: 'gpu',
+      memory: 'memory',
+      oom: 'memory',
+      network: 'network',
+      fan: 'cooling',
+      disk: 'disk',
+      pcie: 'pcie',
+      temperature: 'cooling',
+      diskfull: 'disk',
+      ib: 'network',
+      panic: 'panic',
+    });
+    // 盲测提交后暂存的复盘（按服务器 id）。不进 StatePersistence：报告文件是
+    // durable 记录，面板复盘只在本次页面会话内展示；新故障注入 / 修复重置 /
+    // 全局重置时清掉。
+    const blindReviewByServer = new Map();
+
+    const TroubleshootReview = {
+      escapeHtml(value) {
+        return String(value ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      },
+      // 映射关键词 → 可直接照抄的命令（去重；BMC 类故障 ping 的是 BMC 管理地址）。
+      displayCmds(keywords, category) {
+        const out = [];
+        for (const k of keywords || []) {
+          let cmd = REVIEW_CMD_DISPLAY[k] || k;
+          if (k === 'ping' && category === 'bmc') cmd = 'ping -c 4 <BMC 管理地址>';
+          if (!out.includes(cmd)) out.push(cmd);
+        }
+        return out;
+      },
+      // 九步标准排障思路。命令全部来自 TrainingScore 的映射；第 6、7、9 步是
+      // 工单/面板操作，没有终端命令。
+      standardSteps(category) {
+        const loc = this.displayCmds(TrainingScore.locatingCmdsFor(category), category).slice(0, 2);
+        const comp = this.displayCmds(TrainingScore.componentCmdsFor(category), category).slice(0, 3);
+        if (category === 'panic') {
+          loc.length = 0;
+          loc.push('dmesg -T | tail -50', 'journalctl');
+          comp.length = 0;
+          comp.push('dmesg -T | tail -50', 'journalctl');
+        }
+        const biz = category === 'gpu' ? ['ps aux', 'nvidia-smi pmon -c 1'] : ['ps aux'];
+        const verify = [...loc.slice(0, 1), 'ipmitool sensor list'].filter((c, i, a) => a.indexOf(c) === i);
+        return [
+          { n: 1, title: '现象确认', detail: '先看清是哪台节点、什么告警：3D 场景红灯、告警中心、内核日志三处对照。', cmds: ['dmesg -T | tail -50', 'ipmitool sel list'] },
+          { n: 2, title: '定位', detail: '用定位命令缩小范围，确认故障在哪个部件、哪条链路。', cmds: loc },
+          { n: 3, title: '传感器 / BMC 交叉验证', detail: 'BMC 传感器、SDR、SEL 历史三处对照，别只信一条命令的结果。', cmds: ['ipmitool sensor list', 'ipmitool sdr elist', 'sensors'] },
+          { n: 4, title: '部件专查', detail: '对可疑部件跑专查命令，拿到能定根因的硬证据。', cmds: comp },
+          { n: 5, title: '业务影响确认', detail: '维修前先确认节点上有没有在跑的任务/进程，别直接重启或断电。', cmds: biz },
+          { n: 6, title: '处理方案选择', detail: '在维修工单里选方案：停止业务并迁移任务 / 申请维护窗口 / 直接维修 / 联系厂商。', cmds: [] },
+          { n: 7, title: '维修', detail: category === 'panic' ? '内核已崩溃，走 BMC 执行 ipmitool chassis power cycle 强制重启。' : '点面板「模拟维修并验证」；需要换件时点「执行硬件替换」。', cmds: [] },
+          { n: 8, title: '验证', detail: '重跑第 2、4 步的命令，确认读数恢复正常；温度/风扇类再跑一次传感器。', cmds: verify },
+          { n: 9, title: '关单 / 报告', detail: '点「生成故障处理报告」下载报告，工单自动闭环。', cmds: [] },
+        ];
+      },
+      // 按丢分项和扣分项给建议；盲测注明最高 90 分。
+      tipsFor(score, category, blind, correct, chosenLabel, actualLabel) {
+        const tips = [];
+        const byKey = Object.fromEntries(score.items.map((it) => [it.key, it]));
+        if (blind && correct === false) {
+          tips.push(`诊断错了：你选了“${chosenLabel || '未选择'}”，实际是“${actualLabel || '未知故障'}”，根因 0 分；下次按标准步骤先跑定位命令，拿到证据再下结论。`);
+        }
+        if (byKey.phenomenon && byKey.phenomenon.score === 0) {
+          tips.push('现象分 0 分：故障出现后一条命令都没跑，下次先跑 dmesg -T | tail -50 看现象。');
+        }
+        if (byKey.direction && byKey.direction.score === 0) {
+          tips.push(`排查方向 0 分：定位命令一次没跑，下次先跑 ${this.displayCmds(TrainingScore.locatingCmdsFor(category), category)[0] || 'dmesg -T | tail -50'} 再判断方向。`);
+        }
+        if (byKey.rootCause && byKey.rootCause.score === 0 && correct !== false) {
+          tips.push(`根因 0 分：部件专查没跑就下了结论，下次先跑 ${this.displayCmds(TrainingScore.componentCmdsFor(category), category)[0] || 'dmesg -T | tail -50'} 拿到硬证据再定根因。`);
+        }
+        const groups = new Set();
+        for (const c of score.commands) {
+          for (const g of TrainingScore.evidenceGroups(c.command)) groups.add(g);
+        }
+        const missing = ['kernel', 'sensor', 'component', 'business'].filter((g) => !groups.has(g));
+        if (byKey.evidence && byKey.evidence.score < 20 && missing.length > 0) {
+          const g = missing[0];
+          const cmd = g === 'component'
+            ? (this.displayCmds(TrainingScore.componentCmdsFor(category), category)[0] || 'dmesg -T | tail -50')
+            : REVIEW_GROUP_CMD[g];
+          tips.push(`证据只凑了 ${groups.size} 组，缺${missing.map((m) => REVIEW_GROUP_LABELS[m]).join('、')}，补一条 ${cmd}。`);
+        }
+        if (byKey.plan && byKey.plan.score === 0) {
+          tips.push('处理方案 0 分：维修前没确认业务影响、也没在工单里选方案，下次先跑 ps aux 再选方案。');
+        }
+        if (byKey.verify && byKey.verify.score < byKey.verify.max) {
+          tips.push('验证分没拿满：维修后要重跑定位/专查命令确认恢复，再生成报告关单。');
+        }
+        if (byKey.cmdCorrect && byKey.cmdCorrect.score < byKey.cmdCorrect.max) {
+          const bad = score.commands.filter((c) => !c.ok).length;
+          tips.push(`有 ${bad} 条命令无效（命令名或参数不对），输入时按 Tab 补齐，或先跑 help 查用法。`);
+        }
+        for (const d of score.deductions) {
+          if (d.label.includes('重启')) tips.push('扣分：重启前先跑 ps aux 确认业务影响。');
+          else if (d.label.includes('断电')) tips.push('扣分：断电前先跑 ps aux / df -h 确认任务和数据。');
+          else if (d.label.includes('更换部件')) tips.push('扣分：换件前先跑传感器/专查命令确认硬件状态。');
+          else if (d.label.includes('没有证据')) tips.push('扣分：没有证据就别下硬件损坏的结论，先跑定位命令。');
+          else if (d.label.includes('历史告警')) tips.push('扣分：有历史故障时先跑 ipmitool sel list 看 SEL 历史。');
+        }
+        if (blind) {
+          tips.push('盲测模式最高 90 分（恢复验证 10 分不计入），不是 bug。');
+        }
+        if (tips.length === 0) {
+          tips.push('满分表现：九步都走到了，保持这个节奏。');
+        }
+        return tips;
+      },
+      // 组装一份复盘（score 为 TrainingScore.compute / computeBlind 的返回值）。
+      build(server, opts) {
+        const { score, category, faultLabel, blind = false, correct = null, chosenLabel = '', actualLabel = '' } = opts;
+        return {
+          serverId: server.userData.id,
+          faultLabel: faultLabel || '',
+          category,
+          blind,
+          correct,
+          chosenLabel,
+          actualLabel,
+          total: score.total,
+          maxTotal: blind ? 90 : 100,
+          items: score.items,
+          deductions: score.deductions,
+          commands: score.commands,
+          steps: this.standardSteps(category),
+          tips: this.tipsFor(score, category, blind, correct, chosenLabel, actualLabel),
+        };
+      },
+      // 报告用的纯文本章节。
+      toTextLines(review) {
+        const lines = [];
+        lines.push(
+          '',
+          '[完整排障思路]',
+          `  故障：${review.faultLabel || '未记录'}（${review.category}类）${review.blind ? ' · 盲测模式' : ''}`,
+          ...(review.blind && review.correct === false
+            ? [`  诊断结果：错误（选了“${review.chosenLabel || '未选择'}”，实际是“${review.actualLabel || '未知故障'}”）`]
+            : review.blind && review.correct === true
+              ? ['  诊断结果：正确']
+              : []),
+          '  标准步骤（九步）：'
+        );
+        for (const step of review.steps) {
+          lines.push(`    ${step.n}. ${step.title}：${step.detail}`);
+          if (step.cmds.length > 0) {
+            lines.push(`       命令：${step.cmds.join('；')}`);
+          } else {
+            lines.push('       （工单/面板操作，无终端命令）');
+          }
+        }
+        lines.push(
+          '',
+          '  本次实际跑过的命令：',
+          ...(review.commands.length > 0
+            ? review.commands.map((c) => `    ${formatLogTime(c.time)}  ${c.command}${c.ok ? '' : '（命令无效）'}`)
+            : ['    未记录到终端命令。']),
+          '',
+          '  本次得分明细：',
+          `    总分：${review.total} / ${review.maxTotal}${review.blind ? '（盲测模式，恢复验证 10 分不计入）' : ''}`,
+          ...review.items.map((it) => `    ${it.label}：${it.score} / ${it.max}`),
+          ...(review.deductions.length > 0
+            ? review.deductions.map((d) => `    扣分：${d.label}（${d.points}）`)
+            : ['    扣分：无']),
+          '',
+          '  下次注意：',
+          ...review.tips.map((t) => `    - ${t}`),
+          ''
+        );
+        return lines;
+      },
+      // 面板用的 HTML（命令来自终端输入，全部转义后再拼）。
+      toHtml(review) {
+        const esc = (v) => this.escapeHtml(v);
+        const stepsHtml = review.steps.map((step) => `
+          <li class="review-step"><span class="review-step-title">${step.n}. ${esc(step.title)}</span>：${esc(step.detail)}${step.cmds.map((c) => `<code class="review-cmd">${esc(c)}</code>`).join('')}</li>`).join('');
+        const cmdsHtml = review.commands.length > 0
+          ? review.commands.map((c) => `<code class="review-cmd${c.ok ? '' : ' is-bad'}">${esc(formatLogTime(c.time))} ${esc(c.command)}${c.ok ? '' : '（命令无效）'}</code>`).join('')
+          : '<p class="review-note">未记录到终端命令。</p>';
+        const scoreHtml = review.items.map((it) => `
+          <li class="state-row"><span>${esc(it.label)}</span><strong>${it.score} / ${it.max}</strong></li>`).join('')
+          + (review.deductions.length > 0
+            ? review.deductions.map((d) => `
+          <li class="state-row"><span>${esc(d.label)}</span><strong class="is-bad">${d.points}</strong></li>`).join('')
+            : '');
+        const tipsHtml = review.tips.map((t) => `<p class="review-note review-tip">⚠ ${esc(t)}</p>`).join('');
+        return `
+          <p class="review-total">总分 ${review.total} / ${review.maxTotal}${review.blind ? '（盲测）' : ''}</p>
+          <p class="review-note">故障：${esc(review.faultLabel || '未记录')}（${esc(review.category)}类）${review.blind && review.correct === false ? ` · 诊断错误（选了“${esc(review.chosenLabel || '未选择')}”，实际是“${esc(review.actualLabel || '未知故障')}”）` : review.blind && review.correct === true ? ' · 诊断正确' : ''}</p>
+          <p class="review-sub">标准排障思路（九步）</p>
+          <ol class="review-steps">${stepsHtml}
+          </ol>
+          <p class="review-sub">本次实际跑过的命令（${review.commands.length} 条）</p>
+          ${cmdsHtml}
+          <p class="review-sub">本次得分明细</p>
+          <ul class="state-list">${scoreHtml}
+          </ul>
+          <p class="review-sub">下次注意</p>
+          ${tipsHtml}`;
       },
     };
 
@@ -5772,6 +6133,8 @@
       workorderPanel: document.getElementById('workorder-panel'),
       workorderList: document.getElementById('workorder-list'),
       woCount: document.getElementById('wo-count'),
+      reviewSection: document.getElementById('review-section'),
+      reviewBody: document.getElementById('review-body'),
       panelFaultPartField: document.getElementById('panel-fault-part-field'),
       panelFaultPart: document.getElementById('panel-fault-part'),
       faultLogSection: document.getElementById('fault-log-section'),
@@ -11215,6 +11578,49 @@
         );
       }
 
+      // v20：报告里附完整排障思路（标准九步 + 本次实录 + 得分明细 + 下次注意）。
+      // 引擎注入故障走 scoreRec；盲测报告没有 FaultEngine 记录，用提交时暂存的
+      // 复盘（刷新后暂存丢了，就用持久化的诊断结论重算；诊断结论也取不到时
+      // correct 记 null，不乱判对错）。
+      if (scoreRec) {
+        const score = TrainingScore.compute(server, scoreRec);
+        lines.push(...TroubleshootReview.toTextLines(TroubleshootReview.build(server, {
+          score, category: scoreRec.category, faultLabel: scoreRec.label, blind: false,
+        })));
+      } else if (data.diagnosis || context?.diagnosisLabel) {
+        const stored = blindReviewByServer.get(server.userData.id);
+        let review = stored;
+        if (!review) {
+          const actual = data.faultType;
+          const normalizedActual = REVIEW_BLIND_MAP[actual] || actual;
+          const correct = data.diagnosis ? data.diagnosis.choice === normalizedActual : null;
+          const blindScore = TrainingScore.computeBlind(server, correct === true);
+          review = TroubleshootReview.build(server, {
+            score: blindScore,
+            category: REVIEW_CATEGORY_MAP[normalizedActual] || normalizedActual,
+            faultLabel: data.diagnosis?.label || context?.diagnosisLabel || '',
+            blind: true,
+            correct,
+            chosenLabel: data.diagnosis?.label || '',
+            actualLabel: (typeof FAULT_TYPES !== 'undefined' && FAULT_TYPES[actual]?.label) || actual || '',
+          });
+        }
+        lines.push(
+          '',
+          '[训练评分]',
+          `  总分：${review.total} / 90（盲测模式，恢复验证 10 分不计入）`,
+          ...review.items.map((it) => `  ${it.label}：${it.score} / ${it.max}`),
+          ...(review.deductions.length > 0 ? review.deductions.map((d) => `  扣分：${d.label}（${d.points}）`) : ['  扣分：无']),
+          '',
+          '[排障时间线]',
+          ...(review.commands.length > 0
+            ? review.commands.map((c) => `  ${formatLogTime(c.time)}  ${c.command}${c.ok ? '' : '（命令无效）'}`)
+            : ['  未记录到终端命令。']),
+          ''
+        );
+        lines.push(...TroubleshootReview.toTextLines(review));
+      }
+
       return lines.join('\n');
     }
 
@@ -11301,6 +11707,21 @@
         : `故障：${faultyServers.slice(0, 3).map((s) => s.userData.id).join('、')}${faulty > 3 ? ` 等 ${faulty} 台` : ''}`;
     }
 
+    // v20：面板复盘区块——盲测提交后展示；引擎注入故障的复盘在已闭环的工单卡片里。
+    function renderReviewSection(serverData) {
+      if (!elements.reviewSection || !elements.reviewBody) {
+        return;
+      }
+      const review = serverData ? blindReviewByServer.get(serverData.id) : undefined;
+      if (!review) {
+        elements.reviewSection.hidden = true;
+        elements.reviewBody.replaceChildren();
+        return;
+      }
+      elements.reviewSection.hidden = false;
+      elements.reviewBody.innerHTML = TroubleshootReview.toHtml(review);
+    }
+
     function updatePanel(serverData) {
       const hasSelection = Boolean(serverData);
 
@@ -11331,6 +11752,7 @@
         elements.panelFaultPartField.hidden = true;
         if (elements.alertCenter) elements.alertCenter.hidden = true;
         if (elements.workorderPanel) elements.workorderPanel.hidden = true;
+        if (elements.reviewSection) elements.reviewSection.hidden = true;
         if (elements.rtStateSection) elements.rtStateSection.hidden = true;
         if (elements.histFaultSection) elements.histFaultSection.hidden = true;
         if (elements.diagStateSection) elements.diagStateSection.hidden = true;
@@ -11416,6 +11838,7 @@
       renderFaultLogs(blind ? [] : serverData.faultLogs);
       renderStateSections(serverData);
       updateSparePartsPanel(serverData);
+      renderReviewSection(serverData);
     }
 
     // v16：设备详情分区分区展示——实时硬件状态 / 历史故障 / 诊断状态 / 热状态 /
@@ -12160,6 +12583,8 @@
           resetServerFault(server);
         }
         FaultEngine.events.clear();
+        // v20：全局重置，全部复盘清掉。
+        blindReviewByServer.clear();
         TerminalManager.commandHistory.clear();
         TerminalManager.trainingLog.clear();
         if (selectedServer) {
@@ -12302,6 +12727,8 @@
       if (!record) {
         return;
       }
+      // v20：新故障开始，新一轮排障，旧复盘清掉。
+      blindReviewByServer.delete(server.userData.id);
       refreshServerAppearance(server);
       updateFaultAnimations();
       updatePanel(server.userData);
@@ -12596,6 +13023,12 @@
         const score = TrainingScore.compute(selectedServer, rec);
         const scoreByKey = Object.fromEntries(score.items.map((it) => [it.key, it.score]));
         const scoreHtml = `训练评分：${score.total} / 100（现象 ${scoreByKey.phenomenon ?? 0} · 方向 ${scoreByKey.direction ?? 0} · 命令 ${scoreByKey.cmdCorrect ?? 0} · 证据 ${scoreByKey.evidence ?? 0} · 根因 ${scoreByKey.rootCause ?? 0} · 方案 ${scoreByKey.plan ?? 0} · 验证 ${scoreByKey.verify ?? 0}${score.deductions.length > 0 ? ' · 扣分：' + score.deductions.map((d) => d.label).join('；') : ''}）`;
+        // v20：工单关闭后在卡片里直接展示完整排障思路，不用下载报告也能看到。
+        const reviewHtml = closed
+          ? `<div class="wo-review">${TroubleshootReview.toHtml(TroubleshootReview.build(selectedServer, {
+              score, category: rec.category, faultLabel: rec.label, blind: false,
+            }))}</div>`
+          : '';
         const planHtml = closed ? '' : `
           <div class="wo-plan">
             <select class="wo-plan-select" data-record="${rec.id}">
@@ -12616,6 +13049,7 @@
           <div>${selectedServer.userData.id} · ${rec.location} · ${rec.device}</div>
           <ul class="wo-steps">${stepsHtml}</ul>
           <div class="wo-score">${scoreHtml}</div>
+          ${reviewHtml}
           ${planHtml}
         `;
         elements.workorderList.append(card);
@@ -13052,6 +13486,8 @@
         return;
       }
 
+      // v20：修复/重置是重新开始，旧复盘清掉。
+      blindReviewByServer.delete(selectedServer.userData.id);
       resetServerFault(selectedServer);
     }
 
@@ -13127,6 +13563,8 @@
       data.randomFault = true;
       data.hiddenFaultType = faultType;
       data.blindInjectedAt = Date.now();
+      // v20：新盲测开始，旧复盘清掉。
+      blindReviewByServer.delete(server.userData.id);
       data.diagnosis = null;
       data.reportReady = false;
       data.reportData = null;
@@ -13199,6 +13637,20 @@
           `[SCORE] 训练评分：${blindScore.total} / 100（${blindScore.items.map((it) => `${it.label} ${it.score}/${it.max}`).join(' · ')}${blindScore.deductions.length > 0 ? ' · 扣分：' + blindScore.deductions.map((d) => `${d.label}（${d.points}）`).join('；') : ''}）`,
           TERMINAL_COLORS.normal
         );
+        return blindScore;
+      };
+      // v20：盲测提交后在面板复盘区块展示完整排障思路（对错都出复盘）。
+      const storeBlindReview = (blindScore, correct) => {
+        blindReviewByServer.set(server.userData.id, TroubleshootReview.build(server, {
+          score: blindScore,
+          category: REVIEW_CATEGORY_MAP[normalizedActual] || normalizedActual,
+          faultLabel: correct ? server.userData.diagnosis.label : (typeof FAULT_TYPES !== 'undefined' && FAULT_TYPES[actual]?.label) || actual,
+          blind: true,
+          correct,
+          chosenLabel: correct ? server.userData.diagnosis.label : DIAGNOSIS_LABELS[choice] || choice || '未选择',
+          actualLabel: (typeof FAULT_TYPES !== 'undefined' && FAULT_TYPES[actual]?.label) || actual,
+        }));
+        renderReviewSection(server.userData);
       };
 
       if (choice && choice === normalizedActual) {
@@ -13231,7 +13683,7 @@
         refreshServerAppearance(server);
         updatePanel(data);
         TerminalManager.printToTerminal('[SUCCESS] 诊断正确', TERMINAL_COLORS.normal);
-        printBlindScore(true);
+        storeBlindReview(printBlindScore(true), true);
         if (normalizedActual === 'panic') {
           TerminalManager.printToTerminal(
             '[WARN] 系统内核已崩溃，请连接 BMC 并执行 ipmitool chassis power cycle。',
@@ -13254,7 +13706,7 @@
           detail: `诊断错误：选择了“${DIAGNOSIS_LABELS[choice] || choice || '未选择'}”，与实际故障不符`,
         });
         TerminalManager.printToTerminal('[FAIL] 诊断错误', TERMINAL_COLORS.error);
-        printBlindScore(false);
+        storeBlindReview(printBlindScore(false), false);
       }
     }
 
