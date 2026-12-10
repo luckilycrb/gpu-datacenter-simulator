@@ -1,3 +1,35 @@
+# GPU 智算中心 3D 动环监控 · v21（驱动异常与掉卡的证据分离）
+
+在 v20（完成复盘）基础上，只修一个诊断逻辑矛盾：GPU 驱动异常被当成掉卡。
+v20 全部功能保留。
+
+## v21 改了什么
+
+- 矛盾（chen 在 2026-12-11 01:09 指出）：注入【GPU 驱动异常】后，证据是
+  `lspci -vv` 报 device not enumerated、`nvidia-smi` 报无设备，BMC SEL 却是
+  GPU Driver Initialization Failed，报告结论写【GPU 驱动异常】。三处对不上：
+  驱动异常的前提是 lspci 能识别到 GPU 硬件、只是驱动加载失败；PCI 枚举失败
+  属于底层链路 / 硬件识别层面问题，不是驱动软件故障。
+- 根因（`FaultEngine.gpuState` 一行）：`dropped` 的推导里写了
+  `!!fx.dropped || !!fx.driverFail`，把驱动失败也算成掉卡。此后所有读
+  `gpu.dropped` 的地方都跟着错：lspci / lspci -vv 报未枚举、nvidia-smi 报
+  No devices were found、DCGM 报 Xid 79 找不到卡、面板 GPU 状态写“掉卡”。
+- 修复：
+  - `dropped` 改为只由 `fx.dropped`（真掉卡）和盲测 legacy 决定，驱动失败不再算掉卡。
+  - `nvidia-smi`（base / -l / pmon / dmon / -q / --query-gpu / topo 都走同一分发口）
+    加驱动分支：驱动未加载时只报 `NVIDIA-SMI has failed because it couldn't
+    communicate with the NVIDIA driver`，不报 No devices were found，并提示
+    lspci 仍可枚举到设备；真掉卡时仍报 No devices were found。
+  - `dcgmi diag` 加驱动分支：`GPU 0: Failed - Driver not loaded (RmInitAdapter failed)`，
+    不再是 Xid 79 / 未枚举。
+  - 面板实时硬件状态 GPU 一行：驱动异常时显示“驱动异常”，不再显示“掉卡”。
+  - `lsmod` 提示拆成两句：驱动异常（lspci 仍可看到设备）与设备未识别（lspci 看不到设备）。
+  - 维修验证、SEL、dmesg（RmInitAdapter failed）、systemctl 用的本来就是 fx 原始标志，
+    不受影响，不用改。
+- 验证：11 项 Node 桩断言通过（驱动-only 时 dropped 为 false、掉卡时 true、未识别时
+  dropped 为 false、盲测 legacy 掉卡行为保留、各分支存在且顺序正确）；模块 JS 语法通过；
+  本地 HTTP 200；公开链接实机验证（见发布记录）。
+
 # GPU 智算中心 3D 动环监控 · v20（排障复盘）
 
 在 v19（设备详情面板可滚动）基础上，只加排障完成后的自动复盘。

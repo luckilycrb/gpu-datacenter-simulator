@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>GPU 智算中心 3D 动环监控 · v20</title>
+  <title>GPU 智算中心 3D 动环监控 · v21</title>
 
   <style>
     :root {
@@ -5299,7 +5299,11 @@
           server.userData.faultType === 'gpu' &&
           (!server.userData.engineFault || server.userData.blindFault);
         return {
-          dropped: !!fx.dropped || !!fx.driverFail || legacyGpu,
+          // v21：驱动异常不是掉卡——driverFail 只表示驱动未加载，GPU 硬件仍在
+          // PCI 总线上（lspci 仍可枚举）。之前这里把 driverFail 也算进 dropped，
+          // 导致驱动故障时 lspci 报 device not enumerated、nvidia-smi 报无设备，
+          // 与 SEL 的 Driver Initialization Failed 自相矛盾。
+          dropped: !!fx.dropped || legacyGpu,
           driverFail: !!fx.driverFail,
           temp: fx.gpuTemp || thermalFx.gpuTemp || 38,
           power: fx.gpuPower || 72,
@@ -11902,7 +11906,7 @@
         `<li class="state-row"><span>CPU 温度</span><strong class="${thermal.cpuTemp >= 93 ? 'is-bad' : thermal.cpuTemp >= 80 ? 'is-warn' : 'is-good'}">${thermal.cpuTemp}°C${thermal.cpuThrottle ? ' · 降频中' : ' · 正常'}</strong></li>`,
         `<li class="state-row"><span>GPU 温度</span><strong class="${gpu.temp >= 90 ? 'is-bad' : gpu.temp >= 85 ? 'is-warn' : 'is-good'}">${gpu.temp}°C${gpu.throttle ? ' · 降频中' : ' · 正常'}</strong></li>`,
         `<li class="state-row"><span>内存</span><strong class="${mem.offline || mem.ueTotal > 0 ? 'is-bad' : mem.ceTotal > 0 ? 'is-warn' : 'is-good'}">${mem.totalGiB}GB${mem.offline ? ' · 有 DIMM 下线' : mem.ueTotal > 0 ? ` · UE ${mem.ueTotal}` : mem.ceTotal > 0 ? ` · CE ${mem.ceTotal}` : ' · 正常'}</strong></li>`,
-        `<li class="state-row"><span>GPU 状态</span><strong class="${gpu.dropped ? 'is-bad' : gpu.eccVol > 0 || gpu.pcieGen < 4 ? 'is-warn' : 'is-good'}">${gpu.dropped ? '掉卡' : gpu.eccVol > 0 ? 'ECC 错误' : gpu.pcieGen < 4 ? `PCIe Gen${gpu.pcieGen} x${gpu.pcieWidth}` : '正常'}</strong></li>`,
+        `<li class="state-row"><span>GPU 状态</span><strong class="${gpu.dropped ? 'is-bad' : gpu.driverFail ? 'is-bad' : gpu.eccVol > 0 || gpu.pcieGen < 4 ? 'is-warn' : 'is-good'}">${gpu.dropped ? '掉卡' : gpu.driverFail ? '驱动异常' : gpu.eccVol > 0 ? 'ECC 错误' : gpu.pcieGen < 4 ? `PCIe Gen${gpu.pcieGen} x${gpu.pcieWidth}` : '正常'}</strong></li>`,
         `<li class="state-row"><span>网络</span><strong class="${net.down || net.ibDown ? 'is-bad' : net.loss > 0 || net.speedDowngrade ? 'is-warn' : 'is-good'}">${net.down ? 'eth0 DOWN' : net.ibDown ? 'ib0 DOWN' : net.loss > 0 ? `丢包 ${net.loss}%` : net.speedDowngrade ? '速率降级' : 'eth0 UP · 正常'}</strong></li>`,
         `<li class="state-row"><span>磁盘</span><strong class="${disk.offline || disk.ioError ? 'is-bad' : disk.smartFail || disk.full ? 'is-warn' : 'is-good'}">${disk.offline ? '掉线' : disk.ioError ? 'I/O 错误' : disk.full ? '空间耗尽 100%' : disk.smartFail ? 'SMART 告警' : '正常'}</strong></li>`,
         `<li class="state-row"><span>电源</span><strong class="${power.psuFail.length > 0 ? 'is-bad' : power.redundancyLost ? 'is-warn' : 'is-good'}">${power.psuFail.length > 0 ? `${power.psuFail.join('、')} 故障` : power.redundancyLost ? '冗余丢失' : 'PSU1/PSU2 正常'}</strong></li>`,
@@ -15495,6 +15499,18 @@
 
       linesNvidiaSmi(args) {
         const gpu = FaultEngine.gpuState(this.currentServer);
+        // v21：驱动未加载时 nvidia-smi 的报错与掉卡不同——真实环境里驱动没起来
+        // 只报无法与驱动通信，不报 No devices were found；且 lspci 仍可看到设备。
+        // 所有子命令（base / -l / pmon / dmon / -q / --query-gpu / topo）都走这里分发。
+        if (gpu.driverFail) {
+          return this.mkLines(
+            [
+              "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver. Make sure that the latest NVIDIA driver is installed and running.",
+              '[WARN] 驱动未加载（RmInitAdapter failed），但 lspci 仍可枚举到 GPU 设备 —— 这是驱动问题，不是掉卡 / 未识别。',
+            ].join('\n'),
+            TERMINAL_COLORS.error
+          );
+        }
         // v17：--query-gpu / -l / pmon / dmon 子命令。
         if (args.some((a) => a.startsWith('--query-gpu'))) {
           return this.linesNvidiaSmiQueryGpu(args);
@@ -15805,6 +15821,21 @@
             TERMINAL_COLORS.error
           );
         }
+        // v21：驱动未加载时 DCGM 也不是“找不到卡”（Xid 79）和“未枚举”，而是驱动失败。
+        if (gpu.driverFail) {
+          return this.mkLines(
+            [
+              'Successfully executed DCGM diagnostic',
+              '+----------------------------------------------------------+',
+              '| Diagnostic Summary                                       |',
+              '+----------------------------------------------------------+',
+              '| GPU 0: Failed - Driver not loaded (RmInitAdapter failed) |',
+              '| Result: FAIL                                             |',
+              '+----------------------------------------------------------+',
+            ].join('\n'),
+            TERMINAL_COLORS.error
+          );
+        }
         const failed = gpu.eccVol > 0 || gpu.memErr || gpu.throttle || gpu.cudaFail || gpu.perfDrop || gpu.vramOom || gpu.powerLimit;
         const lines = [
           'Successfully executed DCGM diagnostic',
@@ -15975,8 +16006,12 @@
           rows.splice(2, 0, 'nvidia_uvm           1441792  1', 'nvidia_drm            122880  1', 'nvidia              55705600  3 nvidia_uvm,nvidia_drm');
         }
         const lines = this.mkLines(rows.join('\n'));
-        if (gpu.driverFail || gpu.unrecognized) {
-          lines.push({ text: '[WARN] nvidia 内核模块未加载（驱动异常 / 设备未识别），nvidia-smi 将无法工作。', color: TERMINAL_COLORS.warning });
+        // v21：驱动异常与设备未识别是两回事，分开写提示——驱动异常时 lspci 仍可
+        // 看到设备，未识别时 lspci 看不到设备；之前一句提示把两者混在一起了。
+        if (gpu.driverFail) {
+          lines.push({ text: '[WARN] nvidia 内核模块未加载（驱动异常），lspci 仍可枚举到设备，nvidia-smi 无法工作。', color: TERMINAL_COLORS.warning });
+        } else if (gpu.unrecognized) {
+          lines.push({ text: '[WARN] nvidia 内核模块未加载（设备未识别：lspci 看不到设备），nvidia-smi 无法工作。', color: TERMINAL_COLORS.warning });
         }
         return lines;
       },
