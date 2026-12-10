@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>GPU 智算中心 3D 动环监控 · v7</title>
+  <title>GPU 智算中心 3D 动环监控 · v19</title>
 
   <style>
     :root {
@@ -1049,6 +1049,7 @@
       width: 100%;
       padding-right: 2px;
       overflow-y: auto;
+      overscroll-behavior: contain;
       scrollbar-width: thin;
       scrollbar-color: #4a4a4a transparent;
     }
@@ -3634,171 +3635,171 @@
         </section>
 
       </div>
-    </div>
-
-    <section id="spare-parts" class="spare-parts" hidden aria-label="备件库存">
-      <div class="spare-head">
-        <span class="spare-title">备件库存</span>
-        <span class="spare-meta">SPARE PARTS</span>
-      </div>
-      <div class="spare-row">
-        <span>GPU 卡</span>
-        <strong><span id="spare-gpu-count">5</span> 件</strong>
-      </div>
-      <div class="spare-row">
-        <span>内存条</span>
-        <strong><span id="spare-memory-count">10</span> 件</strong>
-      </div>
-      <p id="spare-consumption" class="spare-consumption">选择故障节点后可执行硬件替换。</p>
-      <button id="hardware-replace-button" class="hardware-replace-button" type="button" hidden>
-        执行硬件替换
-      </button>
-      <button id="bmc-connect-button" class="bmc-connect-button" type="button">
-        连接 BMC
-      </button>
-
-      <section id="fault-report-panel" class="fault-report-panel" hidden aria-label="故障处理报告">
-        <div class="fault-report-head">
-          <span class="fault-report-title">运维闭环报告</span>
-          <span class="fault-report-meta">CLOSED LOOP</span>
+      <section id="spare-parts" class="spare-parts" hidden aria-label="备件库存">
+        <div class="spare-head">
+          <span class="spare-title">备件库存</span>
+          <span class="spare-meta">SPARE PARTS</span>
         </div>
-        <p class="fault-report-hint">诊断与修复已完成，可生成并下载本次故障的处理报告。</p>
-        <button id="generate-report-button" class="generate-report-button" type="button">
-          生成故障处理报告
+        <div class="spare-row">
+          <span>GPU 卡</span>
+          <strong><span id="spare-gpu-count">5</span> 件</strong>
+        </div>
+        <div class="spare-row">
+          <span>内存条</span>
+          <strong><span id="spare-memory-count">10</span> 件</strong>
+        </div>
+        <p id="spare-consumption" class="spare-consumption">选择故障节点后可执行硬件替换。</p>
+        <button id="hardware-replace-button" class="hardware-replace-button" type="button" hidden>
+          执行硬件替换
         </button>
+        <button id="bmc-connect-button" class="bmc-connect-button" type="button">
+          连接 BMC
+        </button>
+
+        <section id="fault-report-panel" class="fault-report-panel" hidden aria-label="故障处理报告">
+          <div class="fault-report-head">
+            <span class="fault-report-title">运维闭环报告</span>
+            <span class="fault-report-meta">CLOSED LOOP</span>
+          </div>
+          <p class="fault-report-hint">诊断与修复已完成，可生成并下载本次故障的处理报告。</p>
+          <button id="generate-report-button" class="generate-report-button" type="button">
+            生成故障处理报告
+          </button>
+        </section>
       </section>
-    </section>
 
-    <section id="fault-controls" class="fault-controls" aria-label="故障注入中心" hidden>
-      <div class="fault-controls-head">
-        <span class="fault-title">故障注入中心</span>
-        <span class="fault-meta">FAULT SIM · v17 L3</span>
-      </div>
-
-      <p class="sim-badge">⚠ 模拟操作 — 所有故障均为虚拟注入，不影响真实主机硬件</p>
-
-      <div id="fault-category-tabs" class="fault-tabs" role="tablist" aria-label="故障类别">
-        <button type="button" class="fault-tab is-active" data-category="memory" role="tab">内存</button>
-        <button type="button" class="fault-tab" data-category="gpu" role="tab">GPU</button>
-        <button type="button" class="fault-tab" data-category="disk" role="tab">磁盘</button>
-        <button type="button" class="fault-tab" data-category="network" role="tab">网络</button>
-        <button type="button" class="fault-tab" data-category="temperature" role="tab">温度</button>
-        <button type="button" class="fault-tab" data-category="cooling" role="tab">风扇/电源/液冷</button>
-        <button type="button" class="fault-tab" data-category="bmc" role="tab">BMC</button>
-        <button type="button" class="fault-tab" data-category="pcie" role="tab">PCIe</button>
-      </div>
-
-      <div class="fault-config">
-        <label class="fc-row">
-          <span class="fc-label">故障场景</span>
-          <select id="fc-scenario" class="fc-select"></select>
-        </label>
-        <label class="fc-row">
-          <span class="fc-label">故障设备</span>
-          <select id="fc-device" class="fc-select"></select>
-        </label>
-        <label class="fc-row">
-          <span class="fc-label">故障位置</span>
-          <select id="fc-location" class="fc-select"></select>
-        </label>
-        <div class="fc-row-2">
-          <label class="fc-row">
-            <span class="fc-label">故障等级</span>
-            <select id="fc-severity" class="fc-select">
-              <option value="warn">一般（warn）</option>
-              <option value="error" selected>严重（error）</option>
-              <option value="critical">紧急（critical）</option>
-            </select>
-          </label>
-          <label class="fc-row">
-            <span class="fc-label">持续时间</span>
-            <select id="fc-duration" class="fc-select">
-              <option value="0" selected>持续（手动解除）</option>
-              <option value="10">10 分钟</option>
-              <option value="30">30 分钟</option>
-            </select>
-          </label>
+      <section id="fault-controls" class="fault-controls" aria-label="故障注入中心" hidden>
+        <div class="fault-controls-head">
+          <span class="fault-title">故障注入中心</span>
+          <span class="fault-meta">FAULT SIM · v17 L3</span>
         </div>
-        <label class="fc-row">
-          <span class="fc-label">故障模式</span>
-          <select id="fc-mode" class="fc-select">
-            <option value="once">单次</option>
-            <option value="continuous" selected>持续</option>
-            <option value="intermittent">间歇性</option>
-          </select>
-        </label>
-        <label class="fc-row">
-          <span class="fc-label">训练难度</span>
-          <select id="fc-difficulty" class="fc-select">
-            <option value="beginner">初级（现象明显 · 有命令提示 · 单故障）</option>
-            <option value="intermediate" selected>中级（日志不完整 · 需交叉验证）</option>
-            <option value="advanced">高级 L3（无直接答案 · 可能多故障/间歇）</option>
-          </select>
-        </label>
-        <div class="fc-row">
-          <span class="fc-label">组合故障</span>
-          <div class="fc-combo">
-            <button id="fc-combo-fan-gpu" class="fc-btn" type="button">风扇停转 + GPU 升温</button>
-            <button id="fc-combo-ecc-util" class="fc-btn" type="button">GPU ECC + 性能下降</button>
-            <button id="fc-combo-disk-log" class="fc-btn" type="button">磁盘写满 + 日志增长</button>
-            <button id="fc-combo-mem-chan" class="fc-btn" type="button">内存通道降级 + 容量减少</button>
+
+        <p class="sim-badge">⚠ 模拟操作 — 所有故障均为虚拟注入，不影响真实主机硬件</p>
+
+        <div id="fault-category-tabs" class="fault-tabs" role="tablist" aria-label="故障类别">
+          <button type="button" class="fault-tab is-active" data-category="memory" role="tab">内存</button>
+          <button type="button" class="fault-tab" data-category="gpu" role="tab">GPU</button>
+          <button type="button" class="fault-tab" data-category="disk" role="tab">磁盘</button>
+          <button type="button" class="fault-tab" data-category="network" role="tab">网络</button>
+          <button type="button" class="fault-tab" data-category="temperature" role="tab">温度</button>
+          <button type="button" class="fault-tab" data-category="cooling" role="tab">风扇/电源/液冷</button>
+          <button type="button" class="fault-tab" data-category="bmc" role="tab">BMC</button>
+          <button type="button" class="fault-tab" data-category="pcie" role="tab">PCIe</button>
+        </div>
+
+        <div class="fault-config">
+          <label class="fc-row">
+            <span class="fc-label">故障场景</span>
+            <select id="fc-scenario" class="fc-select"></select>
+          </label>
+          <label class="fc-row">
+            <span class="fc-label">故障设备</span>
+            <select id="fc-device" class="fc-select"></select>
+          </label>
+          <label class="fc-row">
+            <span class="fc-label">故障位置</span>
+            <select id="fc-location" class="fc-select"></select>
+          </label>
+          <div class="fc-row-2">
+            <label class="fc-row">
+              <span class="fc-label">故障等级</span>
+              <select id="fc-severity" class="fc-select">
+                <option value="warn">一般（warn）</option>
+                <option value="error" selected>严重（error）</option>
+                <option value="critical">紧急（critical）</option>
+              </select>
+            </label>
+            <label class="fc-row">
+              <span class="fc-label">持续时间</span>
+              <select id="fc-duration" class="fc-select">
+                <option value="0" selected>持续（手动解除）</option>
+                <option value="10">10 分钟</option>
+                <option value="30">30 分钟</option>
+              </select>
+            </label>
+          </div>
+          <label class="fc-row">
+            <span class="fc-label">故障模式</span>
+            <select id="fc-mode" class="fc-select">
+              <option value="once">单次</option>
+              <option value="continuous" selected>持续</option>
+              <option value="intermittent">间歇性</option>
+            </select>
+          </label>
+          <label class="fc-row">
+            <span class="fc-label">训练难度</span>
+            <select id="fc-difficulty" class="fc-select">
+              <option value="beginner">初级（现象明显 · 有命令提示 · 单故障）</option>
+              <option value="intermediate" selected>中级（日志不完整 · 需交叉验证）</option>
+              <option value="advanced">高级 L3（无直接答案 · 可能多故障/间歇）</option>
+            </select>
+          </label>
+          <div class="fc-row">
+            <span class="fc-label">组合故障</span>
+            <div class="fc-combo">
+              <button id="fc-combo-fan-gpu" class="fc-btn" type="button">风扇停转 + GPU 升温</button>
+              <button id="fc-combo-ecc-util" class="fc-btn" type="button">GPU ECC + 性能下降</button>
+              <button id="fc-combo-disk-log" class="fc-btn" type="button">磁盘写满 + 日志增长</button>
+              <button id="fc-combo-mem-chan" class="fc-btn" type="button">内存通道降级 + 容量减少</button>
+            </div>
+          </div>
+          <div class="fc-actions">
+            <button id="fc-inject" class="fc-btn fc-btn-inject" type="button">注入故障</button>
+            <button id="fc-clear" class="fc-btn" type="button">解除故障</button>
+            <button id="fc-repair" class="fc-btn fc-btn-repair" type="button">模拟维修并验证</button>
+            <button id="fc-reset-all" class="fc-btn" type="button">修复 / 重置</button>
+            <button id="fc-persist-reset" class="fc-btn" type="button">重置模拟状态</button>
+            <button id="fc-locate" class="fc-btn" type="button">定位故障设备</button>
           </div>
         </div>
-        <div class="fc-actions">
-          <button id="fc-inject" class="fc-btn fc-btn-inject" type="button">注入故障</button>
-          <button id="fc-clear" class="fc-btn" type="button">解除故障</button>
-          <button id="fc-repair" class="fc-btn fc-btn-repair" type="button">模拟维修并验证</button>
-          <button id="fc-reset-all" class="fc-btn" type="button">修复 / 重置</button>
-          <button id="fc-persist-reset" class="fc-btn" type="button">重置模拟状态</button>
-          <button id="fc-locate" class="fc-btn" type="button">定位故障设备</button>
+
+        <div id="fault-active-list" class="fault-active-list" aria-live="polite"></div>
+
+        <p class="fault-tip">注入后终端日志、BMC SEL、3D 硬件、监控面板、告警与工单同步变化；维修验证通过后可生成故障处理报告。</p>
+      </section>
+
+      <section id="alert-center" class="alert-center" aria-label="告警中心" hidden>
+        <div class="alert-head">
+          <span class="alert-title">告警中心</span>
+          <span id="alert-count" class="alert-count">0 条</span>
         </div>
-      </div>
+        <div id="alert-list" class="alert-list" role="log" aria-live="polite"></div>
+      </section>
 
-      <div id="fault-active-list" class="fault-active-list" aria-live="polite"></div>
+      <section id="workorder-panel" class="workorder-panel" aria-label="维修工单" hidden>
+        <div class="wo-head">
+          <span class="wo-title">维修工单</span>
+          <span id="wo-count" class="wo-count">0 单</span>
+        </div>
+        <div id="workorder-list" class="wo-list"></div>
+      </section>
 
-      <p class="fault-tip">注入后终端日志、BMC SEL、3D 硬件、监控面板、告警与工单同步变化；维修验证通过后可生成故障处理报告。</p>
-    </section>
+      <section id="replacement-controls" class="replacement-controls" aria-label="部件更换" hidden>
+        <div class="replacement-header">
+          <span class="replacement-title">部件更换</span>
+          <span class="replacement-meta">HOT SWAP</span>
+        </div>
 
-    <section id="alert-center" class="alert-center" aria-label="告警中心" hidden>
-      <div class="alert-head">
-        <span class="alert-title">告警中心</span>
-        <span id="alert-count" class="alert-count">0 条</span>
-      </div>
-      <div id="alert-list" class="alert-list" role="log" aria-live="polite"></div>
-    </section>
+        <label class="replacement-label" for="replacement-part">选择更换部件</label>
+        <select id="replacement-part" class="replacement-select">
+          <option value="gpu-h200">GPU · NVIDIA H200</option>
+          <option value="memory-2048">内存 · 2048GB</option>
+          <option value="nic-400g">网卡 · ConnectX-7 400G</option>
+          <option value="fan-2u">风扇模块 · 2U 热插拔</option>
+          <option value="hdd-nvme">硬盘托架 · 2.5" NVMe</option>
+          <option value="psu-3300">冗余电源 · 3.3kW</option>
+          <option value="cover-2u">机箱上盖 · 2U</option>
+          <option value="front-2u">前面板 · 2U</option>
+          <option value="cable-nvlink">线缆 / NVLink</option>
+          <option value="body-2u">主板 / 机身 · 2U</option>
+        </select>
+        <button id="replace-button" class="replace-button" type="button">执行热插拔更换</button>
+        <button id="node-explode-button" class="node-explode-button" type="button">拆解服务器</button>
+        <button id="node-reset-view" class="node-explode-button node-reset-view" type="button">重置节点视角</button>
+        <p class="replacement-hint">支持全部节点部件；拆解后：左键旋转 · 右键平移 · 滚轮近距离观察。</p>
+      </section>
+    </div>
 
-    <section id="workorder-panel" class="workorder-panel" aria-label="维修工单" hidden>
-      <div class="wo-head">
-        <span class="wo-title">维修工单</span>
-        <span id="wo-count" class="wo-count">0 单</span>
-      </div>
-      <div id="workorder-list" class="wo-list"></div>
-    </section>
-
-    <section id="replacement-controls" class="replacement-controls" aria-label="部件更换" hidden>
-      <div class="replacement-header">
-        <span class="replacement-title">部件更换</span>
-        <span class="replacement-meta">HOT SWAP</span>
-      </div>
-
-      <label class="replacement-label" for="replacement-part">选择更换部件</label>
-      <select id="replacement-part" class="replacement-select">
-        <option value="gpu-h200">GPU · NVIDIA H200</option>
-        <option value="memory-2048">内存 · 2048GB</option>
-        <option value="nic-400g">网卡 · ConnectX-7 400G</option>
-        <option value="fan-2u">风扇模块 · 2U 热插拔</option>
-        <option value="hdd-nvme">硬盘托架 · 2.5" NVMe</option>
-        <option value="psu-3300">冗余电源 · 3.3kW</option>
-        <option value="cover-2u">机箱上盖 · 2U</option>
-        <option value="front-2u">前面板 · 2U</option>
-        <option value="cable-nvlink">线缆 / NVLink</option>
-        <option value="body-2u">主板 / 机身 · 2U</option>
-      </select>
-      <button id="replace-button" class="replace-button" type="button">执行热插拔更换</button>
-      <button id="node-explode-button" class="node-explode-button" type="button">拆解服务器</button>
-      <button id="node-reset-view" class="node-explode-button node-reset-view" type="button">重置节点视角</button>
-      <p class="replacement-hint">支持全部节点部件；拆解后：左键旋转 · 右键平移 · 滚轮近距离观察。</p>
-    </section>
   </aside>
 
   <section id="terminal" class="terminal" aria-label="运维终端">
