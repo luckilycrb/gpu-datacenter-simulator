@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>GPU 智算中心 3D 动环监控 · v22</title>
+  <title>GPU 智算中心 3D 动环监控 · v23</title>
 
   <style>
     :root {
@@ -4403,6 +4403,13 @@
       direct: '直接维修（业务可中断）',
       vendor: '联系硬件厂商',
     });
+    // v23：终端输出英文——处理方案的英文名只用于终端提示，面板仍用中文 PLAN_LABELS。
+    const PLAN_LABELS_EN = Object.freeze({
+      migrate: 'Stop service and migrate tasks',
+      window: 'Apply for a maintenance window first',
+      direct: 'Repair directly (service can be interrupted)',
+      vendor: 'Contact the hardware vendor',
+    });
     const TrainingScore = {
       // 证据分组：内核日志 / 传感器 / 部件专查 / 业务进程。
       evidenceGroups(cmd) {
@@ -6337,7 +6344,7 @@
         updatePanel(selectedServer ? selectedServer.userData : null);
         if (selectedServer) {
           TerminalManager.printToTerminal(
-            `[INFO] 已从上次会话恢复模拟故障状态（模拟数据，${formatLogTime(Date.now())}）。`,
+            `[INFO] Restored simulated fault state from the previous session (simulated data, ${formatLogTime(Date.now())}).`,
             TERMINAL_COLORS.normal
           );
         }
@@ -8314,7 +8321,7 @@
       if (enabled) {
         if (assemblyMode.active || inspectionActive || fpsActive) {
           TerminalManager.printToTerminal(
-            '[WARN] 拆解或巡检模式中无法切换第三人称跟随。',
+            '[WARN] Cannot switch to third-person follow while in disassembly or inspection mode.',
             TERMINAL_COLORS.warning
           );
           return false;
@@ -8499,7 +8506,7 @@
           () => {
             reject(
               new Error(
-                '无法加载 assets/ai-gigapod-rack.glb。请通过本地 HTTP 服务器打开页面，例如在项目目录运行 python -m http.server 8080。'
+                'Cannot load assets/ai-gigapod-rack.glb. Open the page through a local HTTP server, e.g. run python -m http.server 8080 in the project directory.'
               )
             );
           }
@@ -9339,7 +9346,7 @@
       }
       if (assemblyMode.active || inspectionActive) {
         TerminalManager.printToTerminal(
-          '[WARN] 请先退出机柜拆解或自动巡检，再进入第一人称巡检。',
+          '[WARN] Exit rack disassembly or auto-inspection before entering first-person inspection.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -9392,7 +9399,7 @@
         fpsControls.lock();
       } catch (error) {
         TerminalManager.printToTerminal(
-          `[WARN] 无法锁定鼠标：${error.message}`,
+          `[WARN] Cannot lock the mouse pointer: ${error.message}`,
           TERMINAL_COLORS.warning
         );
         exitFpsMode();
@@ -11426,7 +11433,7 @@
       const spareName = spareKey === 'gpu' ? 'GPU 卡' : '内存条';
       if (spareInventory[spareKey] <= 0) {
         TerminalManager.printToTerminal(
-          `[WARN] ${spareName}库存不足，替换失败。`,
+          `[WARN] Not enough ${spareKey === 'gpu' ? 'GPU card' : 'memory module'} in stock, replacement failed.`,
           TERMINAL_COLORS.warning
         );
         return;
@@ -11444,7 +11451,7 @@
       }
       resetServerFault(server);
       updateSparePartsPanel(server.userData);
-      TerminalManager.printToTerminal('[INFO] 硬件替换成功', TERMINAL_COLORS.normal);
+      TerminalManager.printToTerminal('[INFO] Hardware replacement succeeded', TERMINAL_COLORS.normal);
     }
 
     function prepareRepairReport(server, action, extra = {}) {
@@ -11707,13 +11714,13 @@
           StatePersistence.scheduleSave();
         }
         TerminalManager.printToTerminal(
-          `[INFO] 工单 ${target.id} 已闭环。`,
+          `[INFO] Work order ${target.id} closed.`,
           TERMINAL_COLORS.normal
         );
       }
 
       TerminalManager.printToTerminal(
-        `[INFO] 故障处理报告已生成：${filename}`,
+        `[INFO] Fault report generated: ${filename}`,
         TERMINAL_COLORS.normal
       );
     }
@@ -12215,7 +12222,7 @@
 
       if (fpsActive) {
         TerminalManager.printToTerminal(
-          '[WARN] 请先按 ESC 退出第一人称巡检，再开始一键巡检。',
+          '[WARN] Press ESC to exit first-person inspection before starting one-click inspection.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -12227,7 +12234,7 @@
 
       if (assemblyMode.active || serverExplode.active) {
         TerminalManager.printToTerminal(
-          '[WARN] 请先退出拆解模式，再开始一键巡检。',
+          '[WARN] Exit disassembly mode before starting one-click inspection.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -12260,7 +12267,7 @@
       }
 
       TerminalManager.printToTerminal(
-        `[INFO] 一键巡检开始：${CONFIG.rows} 排 / ${rackGroups.length} 台机柜。`,
+        `[INFO] One-click inspection started: ${CONFIG.rows} rows / ${rackGroups.length} racks.`,
         TERMINAL_COLORS.normal
       );
 
@@ -12285,7 +12292,7 @@
 
         timeline.call(() => {
           TerminalManager.printToTerminal(
-            `[INFO] 正在巡检第 ${row + 1} 排：${firstId} ~ ${lastId}`,
+            `[INFO] Inspecting row ${row + 1}: ${firstId} ~ ${lastId}`,
             TERMINAL_COLORS.normal
           );
         });
@@ -12297,7 +12304,7 @@
         if (faultyRacks.length === 0) {
           timeline.call(() => {
             TerminalManager.printToTerminal(
-              `[INFO] 第 ${row + 1} 排巡检正常。`,
+              `[INFO] Row ${row + 1} inspection normal.`,
               TERMINAL_COLORS.normal
             );
           });
@@ -12318,7 +12325,7 @@
             for (const server of rackFaults) {
               const serverCode = server.userData.id.split('-').pop();
               TerminalManager.printToTerminal(
-                `[${stamp}] [WARNING] 发现 ${rack.userData.id} 机柜 Server-${serverCode} 节点硬件异常！`,
+                `[${stamp}] [WARNING] Hardware fault found on ${rack.userData.id} rack, Server-${serverCode}!`,
                 TERMINAL_COLORS.error
               );
             }
@@ -12385,12 +12392,12 @@
       }
       inspectionState.logTimer = 0;
       const logs = [
-        '[INFO] 正在扫描机柜阵列... CPU 温度 42°C，正常。',
-        '[INFO] 风扇转速 8000 RPM，PWM 调速正常。',
-        '[INFO] 冷通道温度 24°C，冷冻水供回水压差正常。',
-        '[INFO] PDU 三相负载平衡，UPS 电池组正常。',
-        '[INFO] 核心交换机链路正常，端口误码率为 0。',
-        '[INFO] 正在接近告警机柜区域，准备复核状态灯。',
+        '[INFO] Scanning rack array... CPU temperature 42°C, normal.',
+        '[INFO] Fan speed 8000 RPM, PWM control normal.',
+        '[INFO] Cold aisle temperature 24°C, chilled water supply/return pressure differential normal.',
+        '[INFO] PDU three-phase load balanced, UPS battery pack normal.',
+        '[INFO] Core switch links normal, port error rate 0.',
+        '[INFO] Approaching the alarmed rack area to re-check the status lights.',
       ];
       if (inspectionState.logIndex < logs.length) {
         TerminalManager.printToTerminal(
@@ -12425,7 +12432,7 @@
       selectServer(targetServer);
 
       TerminalManager.printToTerminal(
-        `[WARNING] 巡检发现 ${targetServer.userData.id} 节点闪烁红灯，硬件异常！`,
+        `[WARNING] Inspection found ${targetServer.userData.id} flashing red — hardware fault!`,
         TERMINAL_COLORS.error
       );
 
@@ -12454,14 +12461,14 @@
       }
       if (fpsActive) {
         TerminalManager.printToTerminal(
-          '[WARN] 请先按 ESC 退出第一人称巡检，再开始一键巡检。',
+          '[WARN] Press ESC to exit first-person inspection before starting one-click inspection.',
           TERMINAL_COLORS.warning
         );
         return;
       }
       if (assemblyMode.active || serverExplode.active) {
         TerminalManager.printToTerminal(
-          '[WARN] 请先退出拆解模式，再开始一键巡检。',
+          '[WARN] Exit disassembly mode before starting one-click inspection.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -12480,7 +12487,7 @@
 
       if (!targetServer) {
         TerminalManager.printToTerminal(
-          '[INFO] 后台扫描完成：当前所有节点运行正常，未发现硬件告警。',
+          '[INFO] Background scan complete: all nodes normal, no hardware alerts found.',
           TERMINAL_COLORS.normal
         );
         return;
@@ -12489,7 +12496,7 @@
       const rack = targetServer.parent;
       if (!rack) {
         TerminalManager.printToTerminal(
-          '[WARN] 当前异常节点未关联机柜，无法执行实体巡检。',
+          '[WARN] The faulty node is not associated with a rack; physical inspection is unavailable.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -12516,7 +12523,7 @@
       const path = findAvatarPath(avatarState.group.position, inspectionPoint);
       if (path.length === 0) {
         TerminalManager.printToTerminal(
-          '[WARN] 巡检路径规划失败：目标机柜前方通道不可达。',
+          '[WARN] Inspection path planning failed: the aisle in front of the target rack is unreachable.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -12544,11 +12551,11 @@
       avatarState.hasTarget = true;
 
       TerminalManager.printToTerminal(
-        '[INFO] 一键巡检已启动：海绵宝宝开始实体巡检。',
+        '[INFO] One-click inspection started: SpongeBob begins the physical inspection.',
         TERMINAL_COLORS.normal
       );
       TerminalManager.printToTerminal(
-        `[INFO] 后台扫描完成：${serverNodes.length} 个节点，发现异常信号，正在前往复核。`,
+        `[INFO] Background scan complete: ${serverNodes.length} nodes, abnormal signals found, heading to verify.`,
         TERMINAL_COLORS.normal
       );
     }
@@ -12578,10 +12585,10 @@
         if (typeof StatePersistence !== 'undefined' && StatePersistence.scheduleSave) {
           StatePersistence.scheduleSave();
         }
-        const label = { beginner: '初级', intermediate: '中级', advanced: '高级 L3' }[TrainingState.difficulty] || TrainingState.difficulty;
-        TerminalManager.printToTerminal(`[INFO] 训练难度已切换为${label}（模拟设置）。`, TERMINAL_COLORS.normal);
+        const label = { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced L3' }[TrainingState.difficulty] || TrainingState.difficulty;
+        TerminalManager.printToTerminal(`[INFO] Training difficulty switched to ${label} (simulated setting).`, TERMINAL_COLORS.normal);
         if (TrainingState.difficulty === 'advanced') {
-          TerminalManager.printToTerminal('[INFO] 高级模式：dmesg 不保证能发现故障，监控数据可能不完整，需多命令交叉验证。', TERMINAL_COLORS.warning);
+          TerminalManager.printToTerminal('[INFO] Advanced mode: dmesg may not reveal the fault and monitoring data may be incomplete — cross-validate with multiple commands.', TERMINAL_COLORS.warning);
         }
       });
       const bindCombo = (el, preset) => {
@@ -12604,7 +12611,7 @@
         }
         const active = FaultEngine.getActive(selectedServer);
         if (active.length === 0) {
-          TerminalManager.printToTerminal('[INFO] 当前无活动故障可解除。', TERMINAL_COLORS.normal);
+          TerminalManager.printToTerminal('[INFO] No active fault to clear.', TERMINAL_COLORS.normal);
           return;
         }
         for (const rec of [...active]) {
@@ -12613,7 +12620,7 @@
         refreshServerAppearance(selectedServer);
         updateFaultAnimations();
         updatePanel(selectedServer.userData);
-        TerminalManager.printToTerminal('[INFO] 已解除当前节点全部活动故障（模拟操作）。', TERMINAL_COLORS.normal);
+        TerminalManager.printToTerminal('[INFO] All active faults on this node cleared (simulated).', TERMINAL_COLORS.normal);
       });
       elements.fcRepair?.addEventListener('click', repairAllEngineFaults);
       elements.fcResetAll?.addEventListener('click', repairSelectedServer);
@@ -12636,7 +12643,7 @@
         renderAlerts();
         renderWorkOrders();
         renderActiveFaults();
-        TerminalManager.printToTerminal('[INFO] 模拟状态已重置（含历史事件与本地保存）。', TERMINAL_COLORS.normal);
+        TerminalManager.printToTerminal('[INFO] Simulation state reset (including history events and local save).', TERMINAL_COLORS.normal);
       });
       elements.faultActiveList?.addEventListener('click', (event) => {
         const button = event.target.closest('button[data-record]');
@@ -12653,7 +12660,7 @@
           refreshServerAppearance(selectedServer);
           updateFaultAnimations();
           updatePanel(selectedServer.userData);
-          TerminalManager.printToTerminal(`[INFO] 已解除故障：${rec.label}（模拟操作）。`, TERMINAL_COLORS.normal);
+          TerminalManager.printToTerminal(`[INFO] Fault cleared: ${rec.label} (simulated).`, TERMINAL_COLORS.normal);
         } else if (button.dataset.action === 'repair') {
           repairFaultRecordById(recordId);
         }
@@ -12671,7 +12678,7 @@
         const select = card ? card.querySelector('.wo-plan-select') : null;
         const plan = select ? select.value : '';
         if (!plan) {
-          TerminalManager.printToTerminal('[WARN] 请先选择一个处理方案。', TERMINAL_COLORS.warning);
+          TerminalManager.printToTerminal('[WARN] Select a treatment plan first.', TERMINAL_COLORS.warning);
           return;
         }
         rec.workflow.plan = plan;
@@ -12688,7 +12695,7 @@
           StatePersistence.scheduleSave();
         }
         renderWorkOrders();
-        TerminalManager.printToTerminal(`[INFO] 已记录处理方案：${PLAN_LABELS[plan]}（${rec.label}）。`, TERMINAL_COLORS.normal);
+        TerminalManager.printToTerminal(`[INFO] Treatment plan recorded: ${PLAN_LABELS_EN[plan] || plan} (${rec.label}).`, TERMINAL_COLORS.normal);
       });
       populateFaultConfig();
     }
@@ -12752,14 +12759,14 @@
       // v17：初级模式只允许单一故障；高级模式允许多故障组合。
       if (TrainingState.difficulty === 'beginner' && FaultEngine.getActive(server).length > 0) {
         TerminalManager.printToTerminal(
-          '[WARN] 初级模式只允许单一故障，请先解除或修复当前故障再注入新故障。',
+          '[WARN] Beginner mode allows only one fault at a time; clear or repair the current fault before injecting another.',
           TERMINAL_COLORS.warning
         );
         return;
       }
       if (server.userData.blindFault && !server.userData.diagnosed) {
         TerminalManager.printToTerminal(
-          '[WARN] 盲测进行中，请先完成诊断再注入新故障。',
+          '[WARN] A blind test is in progress; finish the diagnosis before injecting a new fault.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -12780,13 +12787,13 @@
         renderNodePartsPanel(server);
       }
       const modeLabel =
-        record.mode === 'once' ? '单次' : record.mode === 'intermittent' ? '间歇性' : '持续';
+        record.mode === 'once' ? 'once' : record.mode === 'intermittent' ? 'intermittent' : 'persistent';
       TerminalManager.printToTerminal(
-        `[ALERT] 故障已注入（模拟）：${record.label} · ${server.userData.id} · ${record.location} · 等级 ${record.severity} · 模式 ${modeLabel}`,
+        `[ALERT] Fault injected (simulated): ${record.label} · ${server.userData.id} · ${record.location} · severity ${record.severity} · mode ${modeLabel}`,
         TERMINAL_COLORS.error
       );
       TerminalManager.printToTerminal(
-        '[INFO] 监控告警已产生。请用 dmesg / nvidia-smi / edac-util / ipmitool 等命令排查定位。',
+        '[INFO] Monitoring alerts generated. Use dmesg / nvidia-smi / edac-util / ipmitool to investigate and locate the fault.',
         TERMINAL_COLORS.warning
       );
       // v17：初级模式给排查方向提示（不给根因）；中级/高级不提示。
@@ -12826,13 +12833,13 @@
       }
       if (server.userData.blindFault && !server.userData.diagnosed) {
         TerminalManager.printToTerminal(
-          '[WARN] 盲测进行中，请先完成诊断再注入组合故障。',
+          '[WARN] A blind test is in progress; finish the diagnosis before injecting a combined fault.',
           TERMINAL_COLORS.warning
         );
         return;
       }
       TerminalManager.printToTerminal(
-        `[ALERT] 组合故障已注入（模拟）：${list.length} 个故障同时发生 · ${server.userData.id}，请分别定位、分别验证。`,
+        `[ALERT] Combined fault injected (simulated): ${list.length} faults at once · ${server.userData.id}. Locate and verify each one separately.`,
         TERMINAL_COLORS.error
       );
       const before = new Set(FaultEngine.getActive(server).map((r) => r.id));
@@ -12846,13 +12853,13 @@
     function locateFaultyServer() {
       const target = faultyServers[0] || serverNodes.find((s) => FaultEngine.getActive(s).length > 0);
       if (!target) {
-        TerminalManager.printToTerminal('[INFO] 当前没有活动故障，无需定位。', TERMINAL_COLORS.normal);
+        TerminalManager.printToTerminal('[INFO] No active fault, nothing to locate.', TERMINAL_COLORS.normal);
         return;
       }
       selectServer(target);
       const recs = FaultEngine.getActive(target);
       TerminalManager.printToTerminal(
-        `[INFO] 已定位故障设备：${target.userData.id}（${target.userData.rackId}）· ${recs.map((r) => `${r.label} @ ${r.location}`).join('；')}。`,
+        `[INFO] Faulty device located: ${target.userData.id} (${target.userData.rackId}) · ${recs.map((r) => `${r.label} @ ${r.location}`).join('; ')}.`,
         TERMINAL_COLORS.warning
       );
     }
@@ -13137,172 +13144,172 @@
         const slot = mem.dimms.find((d) => d.slot === rec.location) || {};
         check(
           slot.status !== 'OFFLINE' && slot.status !== 'UE',
-          `edac-util: ${rec.location} 已恢复在线，无活动 CE/UE（累计历史 ${slot.ce || 0} CE / ${slot.ue || 0} UE 保留）`
+          `edac-util: ${rec.location} back online, no active CE/UE (cumulative history ${slot.ce || 0} CE / ${slot.ue || 0} UE kept)`
         );
         check(
           slot.size === 256,
-          `dmidecode: ${rec.location} 容量恢复 ${slot.size || 0}GB（期望 256GB），总内存 ${mem.totalGiB}GB`
+          `dmidecode: ${rec.location} capacity restored to ${slot.size || 0}GB (expected 256GB), total memory ${mem.totalGiB}GB`
         );
         if (fx.chanDegraded) {
-          check(slot.size === 256, `dmidecode: ${rec.location} 通道恢复，容量 ${slot.size || 0}GB（期望 256GB）`);
+          check(slot.size === 256, `dmidecode: ${rec.location} channel recovered, capacity ${slot.size || 0}GB (expected 256GB)`);
         }
         if (fx.trainFail) {
-          check(slot.status !== 'TRAIN-FAIL' && slot.status !== 'OFFLINE', `dmidecode: ${rec.location} 训练通过，已恢复在线`);
+          check(slot.status !== 'TRAIN-FAIL' && slot.status !== 'OFFLINE', `dmidecode: ${rec.location} training passed, back online`);
         }
         if (fx.mcFault) {
-          check(!mem.dimms.some((d) => d.status === 'FAULT'), 'edac-util: 内存控制器恢复，所有通道正常');
+          check(!mem.dimms.some((d) => d.status === 'FAULT'), 'edac-util: memory controller recovered, all channels normal');
         }
         if (fx.freqDrop) {
-          check(slot.speed === 4800, `dmidecode: ${rec.location} 频率恢复 ${slot.speed || 0} MT/s（期望 4800）`);
+          check(slot.speed === 4800, `dmidecode: ${rec.location} frequency restored to ${slot.speed || 0} MT/s (expected 4800)`);
         }
         // 注意：不检查“同一插槽无任何活动内存记录”——同一插槽上可能还有
         // 另一条独立记录（例如先注的 CE），它有自己的维修流程；只核对
         // 本次维修对应的下线/UE/容量是否恢复（上面两项已覆盖）。
       } else if (rec.category === 'gpu') {
         if (fx.dropped || fx.driverFail) {
-          check(!gpu.dropped && !gpu.driverFail, `nvidia-smi: ${rec.location} 恢复在线，未掉卡`);
+          check(!gpu.dropped && !gpu.driverFail, `nvidia-smi: ${rec.location} back online, not dropped`);
         }
         if (fx.ecc) {
-          check(gpu.eccVol === 0 && gpu.eccAgg === 0, 'nvidia-smi -q -d ECC: 易失性 ECC 0，聚合 ECC 0');
+          check(gpu.eccVol === 0 && gpu.eccAgg === 0, 'nvidia-smi -q -d ECC: volatile ECC 0, aggregate ECC 0');
         }
         if (fx.pcieDegraded) {
-          check(gpu.pcieGen === 4 && gpu.pcieWidth === 16, `lspci: PCIe 链路恢复 Gen${gpu.pcieGen} x${gpu.pcieWidth}（期望 Gen4 x16）`);
+          check(gpu.pcieGen === 4 && gpu.pcieWidth === 16, `lspci: PCIe link restored to Gen${gpu.pcieGen} x${gpu.pcieWidth} (expected Gen4 x16)`);
         }
         if (fx.gpuTemp || fx.gpuThrottle) {
-          check(gpu.temp < 90 && !gpu.throttle, `nvidia-smi: GPU 温度 ${gpu.temp}°C，降频已解除`);
+          check(gpu.temp < 90 && !gpu.throttle, `nvidia-smi: GPU temperature ${gpu.temp}C, throttling cleared`);
         }
         if (fx.gpuPower) {
-          check(gpu.power <= 700, `nvidia-smi: GPU 功耗 ${gpu.power}W，在 700W 限值内`);
+          check(gpu.power <= 700, `nvidia-smi: GPU power ${gpu.power}W, within the 700W limit`);
         }
         if (fx.utilStuck) {
-          check(!gpu.utilStuck, 'nvidia-smi: GPU 利用率恢复，训练不再卡死');
+          check(!gpu.utilStuck, 'nvidia-smi: GPU utilization recovered, training no longer stuck');
         }
         if (fx.gpuMemErr) {
-          check(!gpu.memErr, 'dmesg: 未见新增 GPU 显存页错误');
+          check(!gpu.memErr, 'dmesg: no new GPU memory page faults');
         }
         if (fx.powerLimit) {
-          check(!gpu.powerLimit && gpu.power <= 700, 'nvidia-smi -q -d POWER: 功率限制已解除，功耗正常');
+          check(!gpu.powerLimit && gpu.power <= 700, 'nvidia-smi -q -d POWER: power cap cleared, power normal');
         }
         if (fx.vramOom) {
-          check(!gpu.vramOom, 'nvidia-smi: 显存占用恢复正常，无 OOM');
+          check(!gpu.vramOom, 'nvidia-smi: VRAM usage back to normal, no OOM');
         }
         if (fx.cudaFail) {
-          check(!gpu.cudaFail, 'dcgmi diag: CUDA 初始化正常');
+          check(!gpu.cudaFail, 'dcgmi diag: CUDA initialization normal');
         }
         if (fx.procStalled) {
-          check(!gpu.procStalled, 'ps: 训练进程恢复运行，利用率恢复');
+          check(!gpu.procStalled, 'ps: training process running again, utilization recovered');
         }
         if (fx.taskExit) {
-          check(!gpu.taskExit, 'ps: 训练任务已恢复运行');
+          check(!gpu.taskExit, 'ps: training task running again');
         }
         if (fx.perfDrop) {
-          check(!gpu.perfDrop, 'dcgmi diag: GPU 性能恢复，时钟正常');
+          check(!gpu.perfDrop, 'dcgmi diag: GPU performance recovered, clocks normal');
         }
         if (fx.unrecognized) {
-          check(!gpu.unrecognized, 'lspci: GPU 已识别，设备在线');
+          check(!gpu.unrecognized, 'lspci: GPU recognized, device online');
         }
         if (fx.ecc) {
           check(gpu.eccSbe === 0, 'nvidia-smi -q -d ECC: Single Bit ECC 0');
         }
         if (checks.length === 0) {
-          check(!gpu.dropped, 'nvidia-smi: GPU 在线');
+          check(!gpu.dropped, 'nvidia-smi: GPU online');
         }
       } else if (rec.category === 'pcie') {
         const pcie = FaultEngine.pcieState(server);
-        check(pcie.gen === 4 && pcie.width === 16, `lspci: PCIe 链路恢复 Gen${pcie.gen} x${pcie.width}（期望 Gen4 x16）`);
-        check(!pcie.aerCorr && !pcie.aerUncorr, 'lspci -vv: AER 错误计数已清零');
-        check(!pcie.unrecognized, 'lspci -nn: 设备已识别');
-        check(!pcie.unstable && !pcie.switchFault && !pcie.gpuCommErr && !pcie.replay, 'lspci: PCIe 链路稳定，无重放/通信错误');
+        check(pcie.gen === 4 && pcie.width === 16, `lspci: PCIe link restored to Gen${pcie.gen} x${pcie.width} (expected Gen4 x16)`);
+        check(!pcie.aerCorr && !pcie.aerUncorr, 'lspci -vv: AER error counters cleared');
+        check(!pcie.unrecognized, 'lspci -nn: device recognized');
+        check(!pcie.unstable && !pcie.switchFault && !pcie.gpuCommErr && !pcie.replay, 'lspci: PCIe link stable, no replay/communication errors');
       } else if (rec.category === 'disk') {
-        if (fx.diskOffline) check(!disk.offline, `lsblk: ${rec.location} 重新在线`);
-        if (fx.ioError) check(!disk.ioError, `smartctl: ${rec.location} 无 I/O 错误`);
-        if (fx.smartFail) check(!disk.smartFail, 'smartctl: 健康状态 PASSED');
-        if (fx.mediaErrors) check(disk.mediaErrors === 0, 'nvme smart-log: 介质错误 0');
-        if (fx.diskSlow) check(!disk.slow, 'iostat: 磁盘读写延迟恢复正常');
-        if (fx.raidDegraded) check(!disk.raidDegraded, 'mdadm: RAID 阵列恢复正常');
-        if (fx.diskCapErr) check(!disk.capErr, 'lsblk: 磁盘容量识别恢复 3.5T');
-        if (fx.rwErr) check(!disk.rwErr, 'df: 文件系统已恢复读写挂载');
-        if (fx.diskFull) check(!disk.full, 'df: 磁盘空间已释放，使用率恢复 35%');
-        if (fx.inodeFull) check(!disk.inodeFull, 'df -i: inode 使用率恢复正常');
-        if (fx.diskReadonly) check(!disk.diskReadonly, 'mount: 文件系统已恢复读写挂载');
-        if (fx.diskLife) check(!disk.diskLife, 'smartctl: SSD 寿命告警已解除');
-        if (fx.raidRebuild) check(!disk.raidRebuild, 'mdadm: RAID 重建完成，阵列正常');
-        if (fx.fsCorrupt) check(!disk.fsCorrupt, 'fsck: 文件系统已修复');
-        if (fx.logGrowth) check(!disk.logGrowth, 'du: /var/log 大小恢复正常');
-        if (checks.length === 0) check(!disk.offline, 'smartctl: 磁盘在线');
+        if (fx.diskOffline) check(!disk.offline, `lsblk: ${rec.location} back online`);
+        if (fx.ioError) check(!disk.ioError, `smartctl: ${rec.location} no I/O errors`);
+        if (fx.smartFail) check(!disk.smartFail, 'smartctl: health status PASSED');
+        if (fx.mediaErrors) check(disk.mediaErrors === 0, 'nvme smart-log: media errors 0');
+        if (fx.diskSlow) check(!disk.slow, 'iostat: disk I/O latency back to normal');
+        if (fx.raidDegraded) check(!disk.raidDegraded, 'mdadm: RAID array back to normal');
+        if (fx.diskCapErr) check(!disk.capErr, 'lsblk: disk capacity recognized again as 3.5T');
+        if (fx.rwErr) check(!disk.rwErr, 'df: filesystem remounted read-write');
+        if (fx.diskFull) check(!disk.full, 'df: disk space freed, usage back to 35%');
+        if (fx.inodeFull) check(!disk.inodeFull, 'df -i: inode usage back to normal');
+        if (fx.diskReadonly) check(!disk.diskReadonly, 'mount: filesystem remounted read-write');
+        if (fx.diskLife) check(!disk.diskLife, 'smartctl: SSD life alert cleared');
+        if (fx.raidRebuild) check(!disk.raidRebuild, 'mdadm: RAID rebuild complete, array normal');
+        if (fx.fsCorrupt) check(!disk.fsCorrupt, 'fsck: filesystem repaired');
+        if (fx.logGrowth) check(!disk.logGrowth, 'du: /var/log size back to normal');
+        if (checks.length === 0) check(!disk.offline, 'smartctl: disk online');
       } else if (rec.category === 'network') {
         if (fx.nicDown) {
-          check(!net.down && !net.ibDown, `ip link: ${rec.location} UP，链路已恢复`);
-          check(!net.routeLost, 'ip route: 默认路由已恢复');
+          check(!net.down && !net.ibDown, `ip link: ${rec.location} UP, link restored`);
+          check(!net.routeLost, 'ip route: default route restored');
         }
-        if (fx.loss) check(net.loss === 0, 'ping: 0% 丢包');
-        if (fx.latency) check(net.latency < 100, `ping: 延迟 ${net.latency}ms，低于 100ms 阈值`);
-        if (fx.speedDowngrade) check(!net.speedDowngrade, 'ethtool: 速率恢复 100000Mb/s');
+        if (fx.loss) check(net.loss === 0, 'ping: 0% packet loss');
+        if (fx.latency) check(net.latency < 100, `ping: latency ${net.latency}ms, below the 100ms threshold`);
+        if (fx.speedDowngrade) check(!net.speedDowngrade, 'ethtool: speed restored to 100000Mb/s');
         if (fx.rxErrors || fx.txErrors) {
-          check(net.rxErrors === 0 && net.txErrors === 0, 'ethtool -S: rx/tx 错误 0');
+          check(net.rxErrors === 0 && net.txErrors === 0, 'ethtool -S: rx/tx errors 0');
         }
-        if (fx.opticFault) check(!net.opticFault, 'ethtool: 光模块已识别，Link detected: yes');
-        if (fx.unstable) check(!net.unstable, 'ip link: 链路稳定，无 flapping');
-        if (fx.crcErrors) check(net.crcErrors === 0, 'ethtool -S: CRC 错误 0');
-        if (fx.rdmaFault) check(!net.rdmaFault, 'ibstat: RDMA 端口恢复正常');
-        if (fx.roceCongested) check(!net.roceCongested, 'ethtool -S: RoCE 拥塞解除');
-        if (fx.ibDown) check(!net.ibDown, 'ibstat: InfiniBand 链路 UP');
-        if (fx.mtuMismatch) check(!net.mtuMismatch, 'ip link: MTU 一致');
-        if (fx.cxFault) check(!net.cxFault, 'ethtool -i: ConnectX 固件正常');
-        if (fx.multiNodeFail) check(!net.multiNodeFail, 'ping: 多节点通信恢复');
-        if (checks.length === 0) check(!net.down, 'ip link: 链路正常');
+        if (fx.opticFault) check(!net.opticFault, 'ethtool: optical module recognized, Link detected: yes');
+        if (fx.unstable) check(!net.unstable, 'ip link: link stable, no flapping');
+        if (fx.crcErrors) check(net.crcErrors === 0, 'ethtool -S: CRC errors 0');
+        if (fx.rdmaFault) check(!net.rdmaFault, 'ibstat: RDMA port back to normal');
+        if (fx.roceCongested) check(!net.roceCongested, 'ethtool -S: RoCE congestion cleared');
+        if (fx.ibDown) check(!net.ibDown, 'ibstat: InfiniBand link UP');
+        if (fx.mtuMismatch) check(!net.mtuMismatch, 'ip link: MTU consistent');
+        if (fx.cxFault) check(!net.cxFault, 'ethtool -i: ConnectX firmware normal');
+        if (fx.multiNodeFail) check(!net.multiNodeFail, 'ping: multi-node communication restored');
+        if (checks.length === 0) check(!net.down, 'ip link: link normal');
       } else if (rec.category === 'temperature') {
         if (fx.cpuTemp || fx.cpuThrottle) {
-          check(thermal.cpuTemp < 93 && !thermal.cpuThrottle, `sensors: CPU ${thermal.cpuTemp}°C，CPU 降频已解除`);
+          check(thermal.cpuTemp < 93 && !thermal.cpuThrottle, `sensors: CPU ${thermal.cpuTemp}C, CPU throttling cleared`);
         }
         if (fx.gpuTemp || fx.gpuThrottle) {
-          check(gpu.temp < 90 && !gpu.throttle, `sensors: GPU ${gpu.temp}°C，GPU 降频已解除`);
+          check(gpu.temp < 90 && !gpu.throttle, `sensors: GPU ${gpu.temp}C, GPU throttling cleared`);
         }
-        if (fx.inletTemp) check(thermal.inletTemp < 35, `sensors: 进风温度 ${thermal.inletTemp}°C，低于 35°C 限值`);
-        if (fx.outletTemp) check(thermal.outletTemp < 45, `sensors: 出风温度 ${thermal.outletTemp}°C，低于 45°C 限值`);
-        if (fx.coolingInsufficient) check(!thermal.coolingInsufficient, 'sensors: 散热能力已恢复');
-        if (fx.liquidInsufficient) check(!thermal.liquidInsufficient, 'sensors: 液冷冷却能力已恢复');
-        check(!impact.anyThrottle, `dmesg: thermal throttling ${impact.anyThrottle ? '仍在持续' : '已解除'}`);
+        if (fx.inletTemp) check(thermal.inletTemp < 35, `sensors: inlet temperature ${thermal.inletTemp}C, below the 35C limit`);
+        if (fx.outletTemp) check(thermal.outletTemp < 45, `sensors: outlet temperature ${thermal.outletTemp}C, below the 45C limit`);
+        if (fx.coolingInsufficient) check(!thermal.coolingInsufficient, 'sensors: cooling capacity restored');
+        if (fx.liquidInsufficient) check(!thermal.liquidInsufficient, 'sensors: liquid cooling capacity restored');
+        check(!impact.anyThrottle, `dmesg: thermal throttling ${impact.anyThrottle ? 'still active' : 'cleared'}`);
         if (checks.length === 1) {
-          check(thermal.cpuTemp < 93 && gpu.temp < 90, `sensors: CPU ${thermal.cpuTemp}°C，GPU ${gpu.temp}°C，恢复正常`);
+          check(thermal.cpuTemp < 93 && gpu.temp < 90, `sensors: CPU ${thermal.cpuTemp}C, GPU ${gpu.temp}C, back to normal`);
         }
       } else if (rec.category === 'cooling') {
-        if (fx.fanZero) check(fanRpm(fx.fanZero) === 8000, `ipmitool sensor: ${fx.fanZero} ${fanRpm(fx.fanZero)} RPM（期望 8000 RPM）`);
-        if (fx.fanAbnormal) check(fanRpm(fx.fanAbnormal) === 8000, `ipmitool sensor: ${fx.fanAbnormal} ${fanRpm(fx.fanAbnormal)} RPM（期望 8000 RPM）`);
+        if (fx.fanZero) check(fanRpm(fx.fanZero) === 8000, `ipmitool sensor: ${fx.fanZero} ${fanRpm(fx.fanZero)} RPM (expected 8000 RPM)`);
+        if (fx.fanAbnormal) check(fanRpm(fx.fanAbnormal) === 8000, `ipmitool sensor: ${fx.fanAbnormal} ${fanRpm(fx.fanAbnormal)} RPM (expected 8000 RPM)`);
         if (fx.fansDown) {
           for (const fan of fx.fansDown) {
-            check(fanRpm(fan) === 8000, `ipmitool sensor: ${fan} ${fanRpm(fan)} RPM（期望 8000 RPM）`);
+            check(fanRpm(fan) === 8000, `ipmitool sensor: ${fan} ${fanRpm(fan)} RPM (expected 8000 RPM)`);
           }
         }
-        if (fx.psuFail) check(!power.psuFail.includes(fx.psuFail), `ipmitool sensor: ${fx.psuFail} 恢复正常`);
-        if (fx.redundancyLost) check(!power.redundancyLost && power.psuFail.length === 0, 'ipmitool sensor: PSU 冗余已恢复');
-        if (fx.psuInput) check(!power.psuInput, 'ipmitool sensor: PSU 输入电压恢复 220V');
-        if (fx.coolantFlow !== undefined) check(power.coolantFlow >= 5, `sensors: 冷却液流量 ${power.coolantFlow.toFixed(1)} L/min（不低于 5 L/min）`);
-        if (fx.coolantTemp !== undefined) check(power.coolantTemp < 30, `sensors: 冷却液温度 ${power.coolantTemp.toFixed(1)}°C，低于 30°C`);
-        if (fx.cduFault) check(!power.cduFault, 'sensors: CDU 恢复正常，液冷在线');
-        if (fx.fanLow) check(fanRpm(fx.fanLow) === 8000, `ipmitool sensor: ${fx.fanLow} ${fanRpm(fx.fanLow)} RPM（期望 8000 RPM）`);
-        if (fx.fanCtrlFault) check(!power.fanCtrlFault, 'ipmitool sensor: 风扇控制器恢复正常');
-        if (fx.fanPowerFault) check(fanRpm(fx.fanPowerFault) === 8000, `ipmitool sensor: ${fx.fanPowerFault} ${fanRpm(fx.fanPowerFault)} RPM（期望 8000 RPM）`);
-        if (fx.airflowBlocked) check(!thermal.airflowBlocked, 'sensors: 风道恢复，进出风温差正常');
-        if (fx.psuOutputVolt) check(!power.psuOutputVolt, 'ipmitool sensor: PSU 输出电压恢复 12.0V');
-        if (fx.psuPowerAbn) check(!power.psuPowerAbn, 'ipmitool sensor: PSU 输出功率恢复正常');
-        if (fx.psuOvertemp) check(!power.psuOvertemp, 'ipmitool sensor: PSU 温度恢复正常');
-        if (fx.psuOffline) check(!power.psuOffline, `ipmitool sensor: ${fx.psuOffline} 已重新识别`);
+        if (fx.psuFail) check(!power.psuFail.includes(fx.psuFail), `ipmitool sensor: ${fx.psuFail} back to normal`);
+        if (fx.redundancyLost) check(!power.redundancyLost && power.psuFail.length === 0, 'ipmitool sensor: PSU redundancy restored');
+        if (fx.psuInput) check(!power.psuInput, 'ipmitool sensor: PSU input voltage restored to 220V');
+        if (fx.coolantFlow !== undefined) check(power.coolantFlow >= 5, `sensors: coolant flow ${power.coolantFlow.toFixed(1)} L/min (not below 5 L/min)`);
+        if (fx.coolantTemp !== undefined) check(power.coolantTemp < 30, `sensors: coolant temperature ${power.coolantTemp.toFixed(1)}C, below 30C`);
+        if (fx.cduFault) check(!power.cduFault, 'sensors: CDU back to normal, liquid cooling online');
+        if (fx.fanLow) check(fanRpm(fx.fanLow) === 8000, `ipmitool sensor: ${fx.fanLow} ${fanRpm(fx.fanLow)} RPM (expected 8000 RPM)`);
+        if (fx.fanCtrlFault) check(!power.fanCtrlFault, 'ipmitool sensor: fan controller back to normal');
+        if (fx.fanPowerFault) check(fanRpm(fx.fanPowerFault) === 8000, `ipmitool sensor: ${fx.fanPowerFault} ${fanRpm(fx.fanPowerFault)} RPM (expected 8000 RPM)`);
+        if (fx.airflowBlocked) check(!thermal.airflowBlocked, 'sensors: airflow restored, inlet/outlet temperature difference normal');
+        if (fx.psuOutputVolt) check(!power.psuOutputVolt, 'ipmitool sensor: PSU output voltage restored to 12.0V');
+        if (fx.psuPowerAbn) check(!power.psuPowerAbn, 'ipmitool sensor: PSU output power back to normal');
+        if (fx.psuOvertemp) check(!power.psuOvertemp, 'ipmitool sensor: PSU temperature back to normal');
+        if (fx.psuOffline) check(!power.psuOffline, `ipmitool sensor: ${fx.psuOffline} recognized again`);
         // SEL 历史必须保留：修好之后该事件仍应在 SEL 里查得到。
         check(
           FaultEngine.selEntries(server).some((e) => e.id === rec.id),
-          `BMC SEL：历史告警已保留（共 ${FaultEngine.selEntries(server).length} 条），当前传感器状态正常`
+          `BMC SEL: historical alerts kept (${FaultEngine.selEntries(server).length} total), current sensor readings normal`
         );
       } else if (rec.category === 'bmc') {
-        check(!bmc.down, 'ipmitool sensor list: BMC 响应正常，可读传感器');
-        check(!bmc.slow, 'ping BMC: 4/4 收到，0% 丢包，延迟正常');
-        check(!bmc.lanFault, 'ipmitool lan print 1: BMC LAN 配置正常');
-        check(!bmc.selFault, 'ipmitool sel list: SEL 可读');
-        check(!bmc.sensorFail, 'ipmitool sensor list: 传感器可读');
-        check(!bmc.fruFault, 'ipmitool fru print: FRU 可读');
-        check(!bmc.restart, 'ipmitool mc info: BMC 运行正常，未重启');
+        check(!bmc.down, 'ipmitool sensor list: BMC responding normally, sensors readable');
+        check(!bmc.slow, 'ping BMC: 4/4 received, 0% packet loss, latency normal');
+        check(!bmc.lanFault, 'ipmitool lan print 1: BMC LAN configuration normal');
+        check(!bmc.selFault, 'ipmitool sel list: SEL readable');
+        check(!bmc.sensorFail, 'ipmitool sensor list: sensors readable');
+        check(!bmc.fruFault, 'ipmitool fru print: FRU readable');
+        check(!bmc.restart, 'ipmitool mc info: BMC running normally, not restarted');
       } else {
-        check(FaultEngine.getActive(server).length === 0, '相关命令复查：无活动故障');
+        check(FaultEngine.getActive(server).length === 0, 'Command re-check: no active faults');
       }
       return { passed: checks.every((c) => c.ok), lines: checks };
     }
@@ -13338,7 +13345,7 @@
         renderAlerts();
         renderWorkOrders();
         TerminalManager.printToTerminal(
-          `[FAIL] 恢复验证未通过，维修未完成：${rec.label} · ${server.userData.id}`,
+          `[FAIL] Recovery verification failed, repair incomplete: ${rec.label} · ${server.userData.id}`,
           TERMINAL_COLORS.error
         );
         for (const line of verification.lines) {
@@ -13348,7 +13355,7 @@
           );
         }
         TerminalManager.printToTerminal(
-          '[INFO] 请先排除仍活动的同类故障，再重新维修。',
+          '[INFO] Clear the other active faults of the same type first, then repair again.',
           TERMINAL_COLORS.warning
         );
         return false;
@@ -13408,13 +13415,13 @@
         renderNodePartsPanel(server);
       }
       TerminalManager.printToTerminal(
-        `[INFO] 模拟维修完成：${rec.label} · ${server.userData.id}（已修复 ${rec.location}）`,
+        `[INFO] Simulated repair complete: ${rec.label} · ${server.userData.id} (fixed ${rec.location})`,
         TERMINAL_COLORS.normal
       );
       for (const line of verification.lines) {
         TerminalManager.printToTerminal(`[VERIFY] PASS ${line.text}`, TERMINAL_COLORS.normal);
       }
-      TerminalManager.printToTerminal('[INFO] 恢复验证通过，可生成故障处理报告；生成报告后工单关闭。', TERMINAL_COLORS.normal);
+      TerminalManager.printToTerminal('[INFO] Recovery verified. You can generate the fault report; the work order closes when the report is generated.', TERMINAL_COLORS.normal);
       return true;
     }
 
@@ -13437,7 +13444,7 @@
       }
       const active = FaultEngine.getActive(server);
       if (active.length === 0) {
-        TerminalManager.printToTerminal('[INFO] 当前无活动故障可维修。', TERMINAL_COLORS.normal);
+        TerminalManager.printToTerminal('[INFO] No active fault to repair.', TERMINAL_COLORS.normal);
         return;
       }
       let okCount = 0;
@@ -13451,7 +13458,7 @@
       }
       if (failCount > 0) {
         TerminalManager.printToTerminal(
-          `[WARN] 批量维修完成：${okCount} 项验证通过，${failCount} 项验证未通过（未完成维修）。`,
+          `[WARN] Batch repair finished: ${okCount} verified, ${failCount} failed verification (repair incomplete).`,
           TERMINAL_COLORS.warning
         );
       }
@@ -13561,7 +13568,7 @@
     function injectRandomBlindFault() {
       if (inspectionActive) {
         TerminalManager.printToTerminal(
-          '[WARN] 巡检进行中，无法注入随机故障。',
+          '[WARN] Inspection in progress; cannot inject a random fault now.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -13569,7 +13576,7 @@
 
       if (assemblyMode.active || serverExplode.active) {
         TerminalManager.printToTerminal(
-          '[WARN] 请先退出拆解模式，再执行随机故障演练。',
+          '[WARN] Exit disassembly mode before running a random fault drill.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -13580,7 +13587,7 @@
       );
       if (candidates.length === 0) {
         TerminalManager.printToTerminal(
-          '[WARN] 当前没有可用于盲测的健康节点。',
+          '[WARN] No healthy node available for a blind test.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -13642,7 +13649,7 @@
       }
 
       TerminalManager.printToTerminal(
-        '[ALERT] 监控系统检测到集群有节点异常！请执行巡检！',
+        '[ALERT] The monitoring system detected an abnormal node in the cluster! Run an inspection!',
         TERMINAL_COLORS.error
       );
     }
@@ -13674,8 +13681,12 @@
       const normalizedActual = diagnosisMap[actual] || actual;
       const printBlindScore = (correct) => {
         const blindScore = TrainingScore.computeBlind(server, correct);
+        // v23：终端输出英文——计分项按 key 取英文名，扣分按中文标签查英文；
+        // 面板和报告里的中文计分标签不动。
+        const SCORE_ITEM_EN = { phenomenon: 'Phenomenon', direction: 'Direction', cmdCorrect: 'Command correctness', evidence: 'Evidence', rootCause: 'Root cause', plan: 'Plan', verify: 'Verification' };
+        const DEDUCTION_EN = { '没有证据就判断硬件损坏（诊断前未跑定位命令）': 'Judged a hardware fault with no evidence (no locating command before diagnosis)' };
         TerminalManager.printToTerminal(
-          `[SCORE] 训练评分：${blindScore.total} / 100（${blindScore.items.map((it) => `${it.label} ${it.score}/${it.max}`).join(' · ')}${blindScore.deductions.length > 0 ? ' · 扣分：' + blindScore.deductions.map((d) => `${d.label}（${d.points}）`).join('；') : ''}）`,
+          `[SCORE] Training score: ${blindScore.total} / 100 (${blindScore.items.map((it) => `${SCORE_ITEM_EN[it.key] || it.key} ${it.score}/${it.max}`).join(' · ')}${blindScore.deductions.length > 0 ? ' · Deductions: ' + blindScore.deductions.map((d) => `${DEDUCTION_EN[d.label] || d.label} (${d.points})`).join('; ') : ''})`,
           TERMINAL_COLORS.normal
         );
         return blindScore;
@@ -13723,16 +13734,16 @@
 
         refreshServerAppearance(server);
         updatePanel(data);
-        TerminalManager.printToTerminal('[SUCCESS] 诊断正确', TERMINAL_COLORS.normal);
+        TerminalManager.printToTerminal('[SUCCESS] Correct diagnosis', TERMINAL_COLORS.normal);
         storeBlindReview(printBlindScore(true), true);
         if (normalizedActual === 'panic') {
           TerminalManager.printToTerminal(
-            '[WARN] 系统内核已崩溃，请连接 BMC 并执行 ipmitool chassis power cycle。',
+            '[WARN] The system kernel has crashed. Connect via BMC and run ipmitool chassis power cycle.',
             TERMINAL_COLORS.warning
           );
         } else {
           TerminalManager.printToTerminal(
-            '[INFO] 已定位故障，请执行硬件替换或通过 BMC 恢复后生成处理报告。',
+            '[INFO] Fault located. Replace the hardware, or recover via BMC, then generate the fault report.',
             TERMINAL_COLORS.normal
           );
         }
@@ -13746,7 +13757,7 @@
           label: '诊断错误',
           detail: `诊断错误：选择了“${DIAGNOSIS_LABELS[choice] || choice || '未选择'}”，与实际故障不符`,
         });
-        TerminalManager.printToTerminal('[FAIL] 诊断错误', TERMINAL_COLORS.error);
+        TerminalManager.printToTerminal('[FAIL] Wrong diagnosis', TERMINAL_COLORS.error);
         storeBlindReview(printBlindScore(false), false);
       }
     }
@@ -14181,7 +14192,7 @@
     function enterAssemblyMode() {
       if (fpsActive) {
         TerminalManager.printToTerminal(
-          '[WARN] 第一人称巡检中无法进入拆解模式，请先按 ESC 返回上帝视角。',
+          '[WARN] Cannot enter disassembly mode during first-person inspection; press ESC to return to the overhead view first.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -14193,7 +14204,7 @@
 
       if (inspectionActive) {
         TerminalManager.printToTerminal(
-          '[WARN] 巡检进行中，请等待巡检结束后再进入拆解模式。',
+          '[WARN] Inspection in progress; wait for it to finish before entering disassembly mode.',
           TERMINAL_COLORS.warning
         );
         return;
@@ -14468,7 +14479,7 @@
       }
 
       TerminalManager.printToTerminal(
-        `[INFO] 开始拆卸：${spec.label}`,
+        `[INFO] Disassembly started: ${spec.label}`,
         TERMINAL_COLORS.warning
       );
 
@@ -14496,7 +14507,7 @@
       const timeline = gsap.timeline({
         onComplete: () => {
           TerminalManager.printToTerminal(
-            `[INFO] 安装完成：${spec.label}`,
+            `[INFO] Installation complete: ${spec.label}`,
             TERMINAL_COLORS.normal
           );
           setAssemblyAnimating(false);
@@ -14714,9 +14725,9 @@
           TERMINAL_COLORS.normal
         );
         this.printToTerminal('Type "help" to list available commands.', TERMINAL_COLORS.normal);
-        this.printToTerminal('Press Tab to auto-complete a command.（按 Tab 补齐命令）', TERMINAL_COLORS.normal);
+        this.printToTerminal('Press Tab to auto-complete a command.', TERMINAL_COLORS.normal);
         this.printToTerminal(
-          '【模拟终端】本终端为模拟 shell：所有命令输出均为模拟数据，不访问真实主机硬件。',
+          '[Simulated terminal] This is a simulated shell: all command output is simulated data; no real host hardware is accessed.',
           TERMINAL_COLORS.warning
         );
       },
@@ -14745,7 +14756,7 @@
           TERMINAL_COLORS.normal
         );
         this.printToTerminal('Type "help" to list available commands.', TERMINAL_COLORS.normal);
-        this.printToTerminal('Press Tab to auto-complete a command.（按 Tab 补齐命令）', TERMINAL_COLORS.normal);
+        this.printToTerminal('Press Tab to auto-complete a command.', TERMINAL_COLORS.normal);
         if (!fpsActive && !avatarMode) {
           this.focus();
         }
@@ -14846,11 +14857,11 @@
             const pending = this.pendingConfirm;
             this.pendingConfirm = null;
             if (lower === 'yes' || lower === 'y') {
-              this.printToTerminal(`[CONFIRMED] ${pending.label} —— 执行中。`, TERMINAL_COLORS.warning);
+              this.printToTerminal(`[CONFIRMED] ${pending.label} — executing.`, TERMINAL_COLORS.warning);
               pending.run();
             } else {
               this.printToTerminal(
-                `[CANCELLED] ${pending.label} 已取消；刚才输入的命令未执行，请重新输入。`,
+                `[CANCELLED] ${pending.label} cancelled; the command just entered was not executed. Please enter it again.`,
                 TERMINAL_COLORS.warning
               );
             }
@@ -15543,7 +15554,7 @@
           return this.mkLines(
             [
               "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver. Make sure that the latest NVIDIA driver is installed and running.",
-              '[WARN] 驱动未加载（RmInitAdapter failed），但 lspci 仍可枚举到 GPU 设备 —— 这是驱动问题，不是掉卡 / 未识别。',
+              '[WARN] Driver not loaded (RmInitAdapter failed), but lspci still enumerates the GPU — this is a driver issue, not a dropped / unrecognized device.',
             ].join('\n'),
             TERMINAL_COLORS.error
           );
@@ -15554,7 +15565,7 @@
         }
         if (args.includes('-l') || args.includes('--loop')) {
           const base = this.linesNvidiaSmi([]);
-          return [...base, { text: '[INFO] 循环采样中（模拟器只输出一次快照，真实环境每 1s 刷新一次）。', color: TERMINAL_COLORS.normal }];
+          return [...base, { text: '[INFO] Sampling in a loop (the simulator prints one snapshot; a real system refreshes every 1s).', color: TERMINAL_COLORS.normal }];
         }
         if (args.includes('pmon')) {
           return this.linesNvidiaSmiPmon();
@@ -15608,7 +15619,7 @@
             ].join('\n'),
             TERMINAL_COLORS.error
           );
-          lines.push({ text: '[WARN] GPU 0 未识别：设备未在 PCIe 总线上枚举（lspci -nn 无此设备），请检查硬件安装与 PCIe 链路。', color: TERMINAL_COLORS.warning });
+          lines.push({ text: '[WARN] GPU 0 unrecognized: device not enumerated on the PCIe bus (no such device in lspci -nn); check the hardware installation and PCIe link.', color: TERMINAL_COLORS.warning });
           return lines;
         }
         const gpuModel = this.currentServer?.userData.gpuModel || 'NVIDIA H100';
@@ -15939,7 +15950,7 @@
         ];
         const lines = this.mkLines(out.join('\n'), disk.full || disk.logGrowth ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal);
         if (disk.logGrowth) {
-          lines.push({ text: '[WARN] /var/log 持续增长（2.8T），请检查日志轮转（logrotate）与 journald 配置。', color: TERMINAL_COLORS.warning });
+          lines.push({ text: '[WARN] /var/log keeps growing (2.8T); check log rotation (logrotate) and the journald configuration.', color: TERMINAL_COLORS.warning });
         }
         return lines;
       },
@@ -15965,12 +15976,12 @@
         }
         const lines = this.mkLines([head, ...rows].join('\n'));
         if (gpu.procStalled) {
-          lines.push({ text: '[WARN] 训练进程 2048 处于 D 状态（不可中断睡眠），600 秒无进展；GPU 本身正常，请检查进程与数据输入。', color: TERMINAL_COLORS.warning });
+          lines.push({ text: '[WARN] Training process 2048 is in D state (uninterruptible sleep), no progress for 600s; the GPU itself is fine — check the process and data input.', color: TERMINAL_COLORS.warning });
         } else if (gpu.taskExit) {
-          lines.push({ text: '[WARN] 训练进程已异常退出（exit code 1），当前无训练任务在跑。', color: TERMINAL_COLORS.warning });
+          lines.push({ text: '[WARN] The training process exited abnormally (exit code 1); no training task is running.', color: TERMINAL_COLORS.warning });
         }
         if (disk.full) {
-          lines.push({ text: '[ERROR] 磁盘空间耗尽，journald 写入失败。', color: TERMINAL_COLORS.error });
+          lines.push({ text: '[ERROR] Disk full, journald write failed.', color: TERMINAL_COLORS.error });
         }
         return lines;
       },
@@ -16046,9 +16057,9 @@
         // v21：驱动异常与设备未识别是两回事，分开写提示——驱动异常时 lspci 仍可
         // 看到设备，未识别时 lspci 看不到设备；之前一句提示把两者混在一起了。
         if (gpu.driverFail) {
-          lines.push({ text: '[WARN] nvidia 内核模块未加载（驱动异常），lspci 仍可枚举到设备，nvidia-smi 无法工作。', color: TERMINAL_COLORS.warning });
+          lines.push({ text: '[WARN] nvidia kernel module not loaded (driver fault); lspci still enumerates the device, nvidia-smi cannot work.', color: TERMINAL_COLORS.warning });
         } else if (gpu.unrecognized) {
-          lines.push({ text: '[WARN] nvidia 内核模块未加载（设备未识别：lspci 看不到设备），nvidia-smi 无法工作。', color: TERMINAL_COLORS.warning });
+          lines.push({ text: '[WARN] nvidia kernel module not loaded (device unrecognized: lspci shows no device), nvidia-smi cannot work.', color: TERMINAL_COLORS.warning });
         }
         return lines;
       },
@@ -16058,7 +16069,7 @@
           [
             'Bus 002 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub',
             'Bus 001 Device 002: ID 046b:ff10 American Megatrends Inc. Virtual Keyboard and Mouse',
-            'Bus 001 Device 003: ID 046b:ff01 American Megatrends Inc. Virtual CD-ROM (BMC 虚拟介质)',
+            'Bus 001 Device 003: ID 046b:ff01 American Megatrends Inc. Virtual CD-ROM (BMC virtual media)',
             'Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub',
           ].join('\n')
         );
@@ -16092,7 +16103,7 @@
         ];
         const lines = this.mkLines(rows.join('\n'), ro ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal);
         if (ro) {
-          lines.push({ text: '[ERROR] 根文件系统已以只读方式挂载（ro），写入会失败；请先排查磁盘/文件系统故障，不要直接重启。', color: TERMINAL_COLORS.error });
+          lines.push({ text: '[ERROR] Root filesystem is mounted read-only (ro); writes will fail. Investigate the disk/filesystem fault first; do not reboot directly.', color: TERMINAL_COLORS.error });
         }
         return lines;
       },
@@ -16119,7 +16130,7 @@
           `                Port GUID: 0x001e67fffeaa0001`,
         ];
         if (down) {
-          lines.push('[ERROR] InfiniBand 端口 Down：请检查 ibstat、ibv_devinfo、rdma link 与线缆/交换机。');
+          lines.push('[ERROR] InfiniBand port Down: check ibstat, ibv_devinfo, rdma link, and the cables/switch.');
         }
         return this.mkLines(lines.join('\n'), down ? TERMINAL_COLORS.error : TERMINAL_COLORS.normal);
       },
@@ -16148,7 +16159,7 @@
           `                link_layer:             InfiniBand`,
         ];
         if (net.cxFault) {
-          lines.push('[ERROR] ConnectX 固件异常，端口无法激活。');
+          lines.push('[ERROR] ConnectX firmware fault; the port cannot be activated.');
         }
         return this.mkLines(lines.join('\n'), down ? TERMINAL_COLORS.error : TERMINAL_COLORS.normal);
       },
@@ -16165,7 +16176,7 @@
           'link eth0/1 state ' + (net.down ? 'DOWN' : 'ACTIVE') + ' physical_state ' + (net.down ? 'DISABLED' : 'LINK_UP') + ' netdev eth0',
         ];
         if (net.roceCongested) {
-          lines.push('[WARN] RoCE 拥塞：PFC pause 帧持续增长，请检查交换机拥塞控制与流量。');
+          lines.push('[WARN] RoCE congestion: PFC pause frames keep growing. Check the switch congestion control and traffic.');
         }
         return this.mkLines(lines.join('\n'), down || net.roceCongested ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal);
       },
@@ -16184,7 +16195,7 @@
             disk.inodeFull ? TERMINAL_COLORS.error : TERMINAL_COLORS.normal
           );
           if (disk.inodeFull) {
-            out.push({ text: '[ERROR] inode 已耗尽（100%）：容量还有空间也无法创建新文件；请清理小文件、检查 /var/log 与 /tmp。', color: TERMINAL_COLORS.error });
+            out.push({ text: '[ERROR] Inodes exhausted (100%): no new files can be created even though space remains. Clean up small files; check /var/log and /tmp.', color: TERMINAL_COLORS.error });
           }
           return out;
         }
@@ -16256,7 +16267,7 @@
           `233 Media_Wearout_Indicator 0x0032   ${failed ? '004' : disk.diskLife ? '008' : '096'}   ${failed ? '004' : disk.diskLife ? '008' : '096'}   000    Old_age   Always       -       ${failed ? 4 : disk.diskLife ? 8 : 96}`,
         ];
         if (disk.diskLife) {
-          lines.push('', '[WARN] SSD 寿命告警：Media Wearout Indicator 8%，Percentage Used 92%，请安排更换。');
+          lines.push('', '[WARN] SSD life alert: Media Wearout Indicator 8%, Percentage Used 92%. Schedule a replacement.');
         }
         if (failed) {
           lines.push('', '[ERROR] SMART failure predicted on /dev/sda, replace drive soon');
@@ -16410,7 +16421,7 @@
           out.push({ text: `[${this.getTimestamp()}] [WARN] MTU mismatch: eth0 mtu 1500, peer expects 9000 (jumbo frames)`, color: TERMINAL_COLORS.warning });
         }
         if (net.multiNodeFail) {
-          out.push({ text: `[${this.getTimestamp()}] [ERROR] 多节点通信失败：3 个对端节点不可达，请检查集群网络与 RDMA。`, color: TERMINAL_COLORS.error });
+          out.push({ text: `[${this.getTimestamp()}] [ERROR] Multi-node communication failed: 3 peer nodes unreachable. Check the cluster network and RDMA.`, color: TERMINAL_COLORS.error });
         }
         return out;
       },
@@ -16602,7 +16613,7 @@
           return '8000 RPM';
         };
         const lines = [
-          `# 数据更新于 ${this.getTimestamp()}（模拟采样，Linux 侧）`,
+          `# Data updated at ${this.getTimestamp()} (simulated sample, Linux side)`,
           'coretemp-isa-0000',
           'Adapter: ISA adapter',
           `Package id 0:  +${thermal.cpuTemp.toFixed(1)}°C  (high = +80.0°C, crit = +100.0°C)${thermal.cpuThrottle ? '  [THROTTLED]' : ''}`,
@@ -16848,12 +16859,12 @@
           return err('ipmitool: BMC 通信失败：无法连接 BMC（connection timeout，模拟故障）。请用 Linux 侧命令（dmesg / sensors / ping BMC）交叉验证，或先修复 BMC 故障。');
         }
         const headLines = [
-          { text: `# 数据更新于 ${this.getTimestamp()}（模拟采样，BMC 侧）`, color: TERMINAL_COLORS.normal },
+          { text: `# Data updated at ${this.getTimestamp()} (simulated sample, BMC side)`, color: TERMINAL_COLORS.normal },
           ...(bmc.slow
-            ? [{ text: '[WARN] BMC 响应缓慢（延迟 3200ms），数据可能不是最新。', color: TERMINAL_COLORS.warning }]
+            ? [{ text: '[WARN] BMC responding slowly (3200ms latency); data may be stale.', color: TERMINAL_COLORS.warning }]
             : []),
           ...(bmc.restart
-            ? [{ text: '[WARN] BMC 控制器最近重启过（uptime 12s），部分数据可能不完整。', color: TERMINAL_COLORS.warning }]
+            ? [{ text: '[WARN] BMC controller restarted recently (uptime 12s); some data may be incomplete.', color: TERMINAL_COLORS.warning }]
             : []),
         ];
         // v17：BMC 子故障——传感器 / SEL / FRU / LAN 各自失效；BMC 失联不代表服务器关机。
@@ -16876,7 +16887,7 @@
               'Subnet Mask             : 0.0.0.0',
               'MAC Address             : 00:00:00:00:00:00',
               'Default Gateway IP      : 0.0.0.0',
-              '[WARN] BMC LAN 配置异常：IP 为 0.0.0.0，请检查 BMC 网络配置（lan set 1 ipsrc static / ipaddr）。',
+              '[WARN] BMC LAN misconfigured: IP is 0.0.0.0. Check the BMC network configuration (lan set 1 ipsrc static / ipaddr).',
             ].join('\n')
           );
         }
@@ -17482,10 +17493,10 @@
       },
 
       printHelp() {
-        this.printToTerminal('GPU IDC Operations Terminal v2.0 — L3 模拟运维终端（SIMULATED SHELL）', TERMINAL_COLORS.normal);
+        this.printToTerminal('GPU IDC Operations Terminal v2.0 — L3 simulated operations terminal (SIMULATED SHELL)', TERMINAL_COLORS.normal);
         this.printToTerminal('', TERMINAL_COLORS.normal);
         this.printToTerminal('  help                       show this command list', TERMINAL_COLORS.normal);
-        this.printToTerminal('  Tab                        auto-complete the current word（按 Tab 补齐）', TERMINAL_COLORS.normal);
+        this.printToTerminal('  Tab                        auto-complete the current word', TERMINAL_COLORS.normal);
         this.printToTerminal('  top                        show CPU load and process table', TERMINAL_COLORS.normal);
         this.printToTerminal('  free -h                    show memory usage', TERMINAL_COLORS.normal);
         this.printToTerminal('  dmidecode -t memory        show DIMM slots / serial numbers', TERMINAL_COLORS.normal);
@@ -17526,18 +17537,18 @@
         this.printToTerminal('  tips                       show troubleshooting hints', TERMINAL_COLORS.normal);
         this.printToTerminal('', TERMINAL_COLORS.normal);
         this.printToTerminal(
-          '【模拟终端】所有命令均为模拟输出，不访问真实主机硬件。',
+          '[Simulated terminal] All commands produce simulated output; no real host hardware is accessed.',
           TERMINAL_COLORS.warning
         );
         this.printToTerminal(
-          '建议：dmesg 查内核错误、nvidia-smi 查显卡、edac-util 查内存 ECC、ip a/ethtool 查网络、sensors 查温度',
+          'Tip: dmesg for kernel errors, nvidia-smi for GPUs, edac-util for memory ECC, ip a / ethtool for networking, sensors for temperature',
           TERMINAL_COLORS.warning
         );
       },
 
       printTips() {
         this.printToTerminal(
-          '建议使用 nvidia-smi 查显卡、dmesg 查内核错误、ip a/ethtool 查网络、sensors 查温度',
+          'Tip: use nvidia-smi for GPUs, dmesg for kernel errors, ip a / ethtool for networking, sensors for temperature',
           TERMINAL_COLORS.warning
         );
       },
@@ -18191,14 +18202,14 @@
         this.printToTerminal('  ipmitool mc reset cold                reset BMC (asks for confirmation)', TERMINAL_COLORS.normal);
         this.printToTerminal('  ipmitool fru print|read <id>          FRU / asset information', TERMINAL_COLORS.normal);
         this.printToTerminal('  ipmitool sol activate               Serial Over LAN (use ~. to exit)', TERMINAL_COLORS.normal);
-        this.printToTerminal('  Tab                                 auto-complete the current word（按 Tab 补齐）', TERMINAL_COLORS.normal);
+        this.printToTerminal('  Tab                                 auto-complete the current word', TERMINAL_COLORS.normal);
         this.printToTerminal('  exit                                return to OS terminal', TERMINAL_COLORS.normal);
         this.printToTerminal('  clear                               clear the terminal output', TERMINAL_COLORS.normal);
       },
 
       printBmcTips() {
         this.printToTerminal(
-          '建议使用 ipmitool sdr type temperature / ipmitool sdr type fan / ipmitool sel list 进行带外排查',
+          'Tip: use ipmitool sdr type temperature / ipmitool sdr type fan / ipmitool sel list for out-of-band investigation',
           TERMINAL_COLORS.warning
         );
       },
