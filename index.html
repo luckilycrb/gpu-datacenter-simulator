@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>GPU 智算中心 3D 动环监控 · v21</title>
+  <title>GPU 智算中心 3D 动环监控 · v22</title>
 
   <style>
     :root {
@@ -5848,6 +5848,13 @@
         for (const [serverId, list] of TerminalManager.commandHistory) {
           cmdHist.push([serverId, list]);
         }
+        // v22：训练命令日志也要持久化——之前只存了最近 12 条命令历史（工单阶段
+        // 打勾用），没存训练日志（评分用）。刷新页面后阶段 ✓ 还在、评分归零，
+        // 就是这个原因。两份都存，恢复时训练日志优先用保存的完整版。
+        const training = [];
+        for (const [serverId, list] of TerminalManager.trainingLog) {
+          training.push([serverId, list]);
+        }
         const servers = {};
         for (const server of serverNodes) {
           const d = server.userData;
@@ -5880,6 +5887,7 @@
           events,
           edac,
           cmdHist,
+          training,
           servers,
           faultyIds: faultyServers.map((s) => s.userData.id),
           selectedId: selectedServer ? selectedServer.userData.id : null,
@@ -5915,6 +5923,25 @@
         FaultEngine.events = new Map(data.events || []);
         FaultEngine.edacHistory = new Map(data.edac || []);
         TerminalManager.commandHistory = new Map(data.cmdHist || []);
+        // v22：恢复训练命令日志；v20/v21 存的快照里没有 training，就用已保存的
+        // 最近 12 条命令历史重建（每条的 ok 按输出里有没有 command not found 算，
+        // 和写入时同一规则），这样刷新前跑过的排查命令能找回，评分不再归零。
+        TerminalManager.trainingLog = new Map(data.training || []);
+        if (Array.isArray(data.cmdHist)) {
+          for (const [serverId, list] of data.cmdHist) {
+            const existing = TerminalManager.trainingLog.get(serverId) || [];
+            if (existing.length > 0 || !Array.isArray(list) || list.length === 0) {
+              continue;
+            }
+            const rebuilt = list.map((c) => ({
+              command: c.command,
+              mode: c.mode,
+              timestamp: c.timestamp,
+              ok: !(c.output || []).some((l) => /command not found/i.test(l.text || '')),
+            }));
+            TerminalManager.trainingLog.set(serverId, rebuilt);
+          }
+        }
         const byId = new Map(serverNodes.map((s) => [s.userData.id, s]));
         for (const [id, saved] of Object.entries(data.servers || {})) {
           const server = byId.get(id);
@@ -11649,30 +11676,40 @@
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 
       // v16：生成报告 = 工单验收关闭。只有关联到已验证维修记录的报告才关闭工单。
+      // v22：一次报告关一单——先关报告关联的那单；如果它已关（或报告没关联到
+      // 具体故障），再按顺序关最早的一单已验证未闭环工单。同一台先后修了两个
+      // 故障时，点两次报告就能逐单闭环，不会有一单永远关不掉。
       const context = server.userData.reportData;
+      let target = null;
       if (context?.faultId) {
         const rec = FaultEngine.getAll(server).find((r) => r.id === context.faultId);
         if (rec && rec.workflow.verified && !rec.workflow.closed) {
-          rec.workflow.closed = true;
-          FaultEngine.logEvent(server.userData.id, {
-            kind: 'close',
-            recordId: rec.id,
-            category: rec.category,
-            location: rec.location,
-            label: rec.label,
-            severity: rec.severity,
-            detail: '工单已关闭（故障处理报告已生成）',
-          });
-          renderWorkOrders();
-          renderActiveFaults();
-          if (typeof StatePersistence !== 'undefined' && StatePersistence.scheduleSave) {
-            StatePersistence.scheduleSave();
-          }
-          TerminalManager.printToTerminal(
-            `[INFO] 工单 ${rec.id} 已闭环。`,
-            TERMINAL_COLORS.normal
-          );
+          target = rec;
         }
+      }
+      if (!target) {
+        target = FaultEngine.getAll(server).find((r) => r.workflow.verified && !r.workflow.closed) || null;
+      }
+      if (target) {
+        target.workflow.closed = true;
+        FaultEngine.logEvent(server.userData.id, {
+          kind: 'close',
+          recordId: target.id,
+          category: target.category,
+          location: target.location,
+          label: target.label,
+          severity: target.severity,
+          detail: '工单已关闭（故障处理报告已生成）',
+        });
+        renderWorkOrders();
+        renderActiveFaults();
+        if (typeof StatePersistence !== 'undefined' && StatePersistence.scheduleSave) {
+          StatePersistence.scheduleSave();
+        }
+        TerminalManager.printToTerminal(
+          `[INFO] 工单 ${target.id} 已闭环。`,
+          TERMINAL_COLORS.normal
+        );
       }
 
       TerminalManager.printToTerminal(
