@@ -1,3 +1,74 @@
+# GPU 智算中心 3D 动环监控 · v25（GPT 审计修复 + 逐场景复盘 + 单故障连环反应）
+
+在 v24 基础上，按 chen 2026-12-11「写完一起修改了」的决定，一版完成四部分：
+GPT 独立审计新发现 G1–G8 修复、panic 复盘/评分修复、103 场景逐场景复盘、
+29 条单故障连环反应。v24 全部功能保留。终端输出全英文，面板/工单/报告中文；
+故障模拟期间面板/日志/告警/工单标题只露症状，根因靠排查命令查出来。
+
+## v25 改了什么
+
+### A. GPT 审计 G1–G8 修复
+- G1 盲测答案泄露四条路径全堵：历史故障列表/故障时间线盲测未诊断时只显示
+  症状级文本；SEL 按 obs 等级给症状级线索（clue）而非全文，盲测未诊断强制
+  clue；盲测答错只提示错误、不再给出含答案的复盘，可继续排查重提；告警中心、
+  活动故障、故障部位、locate 同步加盲测守卫。
+- G2 gpu-driver + gpu-unrecognized 双故障：nvidia-smi 分支顺序改为未识别优先，
+  不再声称 lspci 能枚举；维修验证双向互查 unrecognized/driverFail/dropped。
+- G3 PSU/风扇多故障：powerState 扫活动记录收集多值，传感器与面板如实显示
+  两个 PSU/风扇同时故障。
+- G4 mem-chan 组合预设：维修验证区分同插槽其他活动故障，组合可逐项修通关单。
+- G5 bmc-down 复盘：失联期间不要求读 BMC 数据，改用 Linux 侧证据（ping BMC、
+  dmesg ipmi 线索、主机侧 sensors），区分「已验证不可达」与「读到数据」。
+- G6 工单与评分共用同一份 200 条命令历史，工单阶段单调不退回。
+- G7 收集证据阶段只认有效证据组命令，date/help 不算。
+- G8 初级模式组合故障先校验再提示，提示与实际注入一致。
+
+### B. panic 修复 + M28/M29
+- panic 复盘专属九步：重启前全 BMC 命令（ping BMC、chassis power status、
+  SEL、sensor、SOL 只读看崩溃现场），power cycle 后才查 journalctl -b -1/dmesg；
+  评分定位/部件映射加 panic 键（ipmitool 系），方案判断不要求 ps/top。
+- 盲测 fan/diskfull/oom/ib 评分映射接 REVIEW_CATEGORY_MAP（M28）；
+  workflowSteps 与评分共用同一份映射，PCIe 工单阶段可完成（M29）。
+
+### C. 103 场景逐场景复盘
+- 每个故障场景有自己的根因判定（why）、九步排查（每步命令顺序与解释按场景
+  定制，写清看什么、区分什么、分叉点）与维修说明（repair）；面板工单卡片与
+  下载报告 [完整排障思路] 两处都渲染。盲测只有类别时保留类别回退，panic 用
+  专属九步。复盘预期已按 v25 实际行为逐条实跑核对（103 场景 × 三档难度）。
+
+### D. 单故障连环反应（29 条全落地）
+- 架构：FaultEngine.cascadeState 纯派生 + CASCADE_RULES 配置；每条记录的模拟
+  时钟（注入中心可开连环反应、选 1x/5x/10x 倍速）；stage 事件关联原工单、
+  不建新工单不增加活动故障数；维修后 recovering 冷却消退，冷却完成自动验证；
+  obs 三级 + selLevel；面板/告警/工单标题/SEL clue 不剧透根因，验证/关单后
+  才揭晓；连锁记录评分改因果识别 100 分表（现象5/方向10/命令10/证据15/
+  根因20/因果链识别15/方案10/恢复验证15），非连锁保持旧 7 项，盲测上限 90；
+  复盘展示传播链、误判点与有序排查思路；持久化升 version 2（同 key 迁移，
+  旧存档自动升级）。
+- 29 条：disk-slow→GPU 空转、cdu-fault→热降频、mem-ce-burst→UE→DIMM 下线
+  →OOM、net-optic-degraded、pcie-unstable、psu1-fail→限功率、disk-log-growth、
+  fan-multi、gpu-vram-oom、disk-rw、disk-smart、net-unstable、host-mem-leak、
+  gpu-driver、bmc-hang（风扇策略 stale-low）、psu-input、gpu-ecc-sbe、
+  nvlink-degrade、air-block、mem-freq、liquid-leak、psu-overtemp、disk-media、
+  net-roce、gpu-xid、bmc-sel-full、kernel-panic（引擎版）、ntp-source-bad、
+  gpu-power-limit。
+- 新增根因场景 7 个（引擎场景 103→110）：net-optic-degraded、nvlink-degrade、
+  liquid-leak、bmc-sel-full、host-mem-leak、kernel-panic、ntp-source-bad
+  （后三者归新增 system 类别）。新场景无逐场景九步复盘，靠连锁复盘 + 类别
+  回退（kernel-panic 走 panic 九步）。
+- 新增/补齐命令：ethtool -m 光模块诊断、nvidia-smi nvlink -s、
+  nvidia-smi -q -d MEMORY、chronyc、timedatectl、findmnt、mdadm --detail、
+  journalctl -b -1 / --disk-usage、通用 systemctl status、ipmitool sel info
+  状态化等，全部接统一状态层，help/Tab 补齐同步。
+
+### 验证
+- Node 桩断言：A/B 82 + C 4643 + D 2097 全过（连锁每条五时点核对 shell、
+  BMC/SEL、面板、工单、评分、复盘一致性与防剧透）；v24 回归 175 + 24 改路径
+  跑在 v25 上全过。模块 JS 语法、本地 HTTP 200 通过。未做浏览器实机渲染验证。
+- GLB、纹理、.bat 与 v24 字节一致，未改动。
+
+---
+
 # GPU 智算中心 3D 动环监控 · v24（审计 HIGH 全修）
 
 在 v23（终端全英文）基础上，只修 2026-12-11 全模拟器逻辑矛盾审计里的
