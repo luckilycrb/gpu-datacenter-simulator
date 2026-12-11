@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>GPU 智算中心 3D 动环监控 · v23</title>
+  <title>GPU 智算中心 3D 动环监控 · v24</title>
 
   <style>
     :root {
@@ -5112,6 +5112,8 @@
           (!server.userData.engineFault || server.userData.blindFault);
         // v17：内存控制器异常影响全部通道（记录位置是 CPU，不在插槽上）。
         const mcFaultActive = this.getActive(server).some((r) => r.category === 'memory' && r.fx.mcFault);
+        // v24 (H14)：MCE 也是控制器级故障（位置是 CPU，不在插槽上），同样不按 DIMM 处理。
+        const mceActive = this.getActive(server).some((r) => r.category === 'memory' && r.fx.mce);
         const dimms = ['DIMM_A1', 'DIMM_A2', 'DIMM_B1', 'DIMM_B2'].map((slot) => {
           // v15：同一插槽可能同时存在多条内存记录（例如先注 CE 再注下线），
           // 按严重程度取最严重的状态，容量按下线/容量异常折算，CE/UE 取各记录之和。
@@ -5197,6 +5199,9 @@
           totalGiB,
           offline: dimms.some((d) => d.status === 'OFFLINE'),
           capErr: dimms.some((d) => d.status === 'SIZE-ERR'),
+          // v24 (H14)：控制器级故障（MCE / 内存控制器异常）不属于任何一条 DIMM，
+          // 单独置标志，面板 / 验证读它，不要再按插槽找容量。
+          controllerFault: mcFaultActive || mceActive,
         };
       },
 
@@ -5215,10 +5220,15 @@
         if (totalGiB === 0) {
           usedGiB = 0;
           buffCacheGiB = 0;
-        } else if (mem.ueTotal > 0 || legacyOom) {
-          // UE / OOM：内存基本耗尽，只剩 1GiB 空闲、3GiB 缓存。
+        } else if (legacyOom) {
+          // OOM：内存基本耗尽，只剩 1GiB 空闲、3GiB 缓存。
           usedGiB = totalGiB - 4;
           buffCacheGiB = 3;
+        } else if (mem.ueTotal > 0) {
+          // v24 (H7)：单个 UE 只离线一页，不能让 free 声称内存基本耗尽——
+          // 只在健康基线上涨 1GiB，空闲仍有约 800GiB，与 ps/top 看到的进程占用一致。
+          usedGiB = Math.round(212 * scale) + 1;
+          buffCacheGiB = Math.round(23 * scale);
         } else if (mem.ceTotal > 0) {
           usedGiB = Math.round(224 * scale);
           buffCacheGiB = Math.round(23 * scale);
@@ -5332,7 +5342,9 @@
           procStalled: !!fx.procStalled,
           taskExit: !!fx.taskExit,
           perfDrop: !!fx.perfDrop,
-          unrecognized: !!fx.unrecognized,
+          // v24 (H1)：PCIe 类未识别也是“设备不在位”——nvidia-smi、DCGM、lspci、
+          // 面板都读这一个 gpuState.unrecognized，不再各写一套。
+          unrecognized: !!fx.unrecognized || pcie.unrecognized,
         };
       },
 
@@ -5345,6 +5357,10 @@
           (!server.userData.engineFault || server.userData.blindFault);
         return {
           offline: !!fx.diskOffline,
+          // v24 (H6)：掉线的是哪块盘（默认 /dev/sda），lsblk/df/mount/smartctl
+          // 只去掉那块盘，不动其他盘。
+          offlineDevice:
+            (this.getActive(server).find((r) => r.category === 'disk' && r.fx.diskOffline) || {}).location || '/dev/sda',
           ioError: !!fx.ioError || legacyDisk,
           smartFail: !!fx.smartFail,
           mediaErrors: fx.mediaErrors || 0,
@@ -5375,6 +5391,35 @@
           server.userData.status === 'faulty' &&
           server.userData.faultType === 'ib' &&
           (!server.userData.engineFault || server.userData.blindFault);
+        // v24 (H18)：网络故障认位置——注入在哪个接口，标志就只属于那个接口。
+        // mergeFx 只合并 fx 不看 location，这里按“带该标志的活动记录的 location”
+        // 逐项定接口；legacy 兜底 eth0/ib0；没指定时按该标志的默认接口。
+        const activeNet = this.getActive(server).filter((r) => r.category === 'network');
+        const locOf = (key, def) => {
+          const rec = activeNet.find((r) => r.fx && r.fx[key] !== undefined && r.fx[key] !== false && r.fx[key] !== null);
+          if (rec && (rec.location === 'eth0' || rec.location === 'ib0')) {
+            return rec.location;
+          }
+          return def;
+        };
+        const ifaces = {
+          down: legacyNet ? 'eth0' : locOf('nicDown', 'eth0'),
+          ibDown: legacyIb ? 'ib0' : locOf('ibDown', 'ib0'),
+          loss: locOf('loss', 'eth0'),
+          latency: locOf('latency', 'eth0'),
+          speed: locOf('speedDowngrade', 'eth0'),
+          rx: locOf('rxErrors', 'eth0'),
+          tx: locOf('txErrors', 'eth0'),
+          optic: locOf('opticFault', 'eth0'),
+          unstable: locOf('unstable', 'eth0'),
+          route: locOf('routeLost', 'eth0'),
+          crc: locOf('crcErrors', 'eth0'),
+          rdma: locOf('rdmaFault', 'ib0'),
+          roce: locOf('roceCongested', 'ib0'),
+          mtu: locOf('mtuMismatch', 'eth0'),
+          cx: locOf('cxFault', 'ib0'),
+          multi: locOf('multiNodeFail', 'eth0'),
+        };
         return {
           down: !!fx.nicDown || legacyNet,
           ibDown: legacyIb || !!fx.ibDown,
@@ -5392,6 +5437,7 @@
           mtuMismatch: !!fx.mtuMismatch,
           cxFault: !!fx.cxFault,
           multiNodeFail: !!fx.multiNodeFail,
+          ifaces,
         };
       },
 
@@ -5451,6 +5497,7 @@
 
       powerState(server) {
         const fx = this.mergeFx(server, 'cooling');
+        const tempFx = this.mergeFx(server, 'temperature');
         // v16：盲测风扇故障没有 FaultEngine 记录，之前 sensors / BMC 读到的风扇转速
         // 一直是 8000 RPM，和 dmesg / SEL 里的 0 RPM 告警互相矛盾（v15 里
         // Rack-10-Server-01 的 Fan 2 就是这么来的）；补上与 thermalState 一致的
@@ -5480,8 +5527,11 @@
           psuPowerAbn: !!fx.psuPowerAbn,
           psuOvertemp: !!fx.psuOvertemp,
           psuOffline: fx.psuOffline || null,
-          coolantFlow: fx.coolantFlow !== undefined ? fx.coolantFlow : 12.4,
-          coolantTemp: fx.coolantTemp !== undefined ? fx.coolantTemp : 24,
+          // v24 (H19/H20)：CDU 故障时冷却液流量归 0、温度上升；冷却液不足
+          // （temperature 类 temp-liquid）时流量就是 dmesg 里写的 2.1 L/min。
+          // sensors / sensorRows / 3D CDU 屏都读这里，不再用默认值假装正常。
+          coolantFlow: fx.cduFault ? 0 : tempFx.liquidInsufficient ? 2.1 : fx.coolantFlow !== undefined ? fx.coolantFlow : 12.4,
+          coolantTemp: fx.cduFault ? 32 : fx.coolantTemp !== undefined ? fx.coolantTemp : 24,
           cduFault: !!fx.cduFault,
         };
       },
@@ -5576,10 +5626,17 @@
             event: ev.detail || ev.label,
           });
         }
+        // v24 (H5)：回退只给“没有任何注入事件”的旧版直接注入用——有引擎记录
+        // 或盲测事件时，entries 为空就是因为 obs.sel=false 跳过了，绝不能再用
+        // 类别默认补一条 Xid 79（gpu-util / proc-stalled / task-exit 就是这么被
+        // 凭空安上掉卡事件的）。
         if (entries.length === 0 && server.userData.status === 'faulty' && !server.userData.selCleared) {
-          const fault = FAULT_TYPES[server.userData.faultType];
-          if (fault && this.obsFor(server.userData.faultType, null).sel) {
-            entries.push({ id: 'legacy-1', time: Date.now(), sensor: 'SYSTEM_STATE', event: fault.log });
+          const hasInjectEvents = this.eventsFor(server).some((ev) => ev.kind === 'inject');
+          if (!hasInjectEvents) {
+            const fault = FAULT_TYPES[server.userData.faultType];
+            if (fault && this.obsFor(server.userData.faultType, null).sel) {
+              entries.push({ id: 'legacy-1', time: Date.now(), sensor: 'SYSTEM_STATE', event: fault.log });
+            }
           }
         }
         return entries;
@@ -5787,17 +5844,21 @@
         data.faultLabel = top.label;
         data.faultSeverity = top.severity;
         data.faultColor = legacy.color;
-        data.faultLog = top.dmesg;
+        // v24 (H21)：面板故障日志也要过 obs 门控——dmesg 要求不输出（obs:'none'）
+        // 的故障，面板里不写完整 dmesg；只给线索（obs:'clue'）的写线索文本。
+        // 否则不用跑任何命令就能在面板看到答案。
+        const shown = FaultEngine.obsText(top, 'dmesg');
+        data.faultLog = shown ? shown.text : null;
         if (!Array.isArray(data.faultLogs)) {
           data.faultLogs = [];
         }
-        if (!data.faultLogs.some((entry) => entry.id === top.id)) {
+        if (shown && !data.faultLogs.some((entry) => entry.id === top.id)) {
           data.faultLogs.push({
             id: top.id,
             type: cat.legacy,
             label: top.label,
             level: top.severity,
-            message: top.dmesg,
+            message: shown.text,
             timestamp: top.injectedAt,
           });
         }
@@ -6972,13 +7033,15 @@
       const ctx = canvas.getContext('2d');
       const texture = new THREE.CanvasTexture(canvas);
       texture.colorSpace = THREE.SRGBColorSpace;
-      const draw = (temp, flow) => {
+      const draw = (temp, flow, status = 'NORMAL') => {
         ctx.fillStyle = '#072a30'; ctx.fillRect(0, 0, 512, 256);
-        ctx.strokeStyle = 'rgba(80,220,200,0.5)'; ctx.lineWidth = 2; ctx.strokeRect(10, 10, 492, 236);
+        ctx.strokeStyle = status === 'FAULT' ? 'rgba(255,90,90,0.7)' : status === 'LOW' ? 'rgba(255,176,32,0.6)' : 'rgba(80,220,200,0.5)'; ctx.lineWidth = 2; ctx.strokeRect(10, 10, 492, 236);
         ctx.fillStyle = '#8ff5e0'; ctx.font = 'bold 44px monospace'; ctx.fillText(`CDU  ${temp.toFixed(1)}°C`, 28, 72);
         ctx.fillStyle = '#b5d2ea'; ctx.font = '30px monospace'; ctx.fillText(`FLOW  ${flow.toFixed(0)} L/min`, 28, 128);
-        ctx.fillText('PUMP  NORMAL', 28, 178);
-        ctx.fillStyle = '#3ddc84'; ctx.beginPath(); ctx.arc(440, 210, 12, 0, Math.PI * 2); ctx.fill();
+        // v24 (H19)：PUMP 状态从统一液冷状态驱动，不再永远写 NORMAL。
+        ctx.fillStyle = status === 'FAULT' ? '#ff5a5a' : status === 'LOW' ? '#ffb020' : '#b5d2ea';
+        ctx.fillText(status === 'FAULT' ? 'PUMP  FAULT' : status === 'LOW' ? 'PUMP  LOW FLOW' : 'PUMP  NORMAL', 28, 178);
+        ctx.fillStyle = status === 'FAULT' ? '#ff3020' : status === 'LOW' ? '#ffb020' : '#3ddc84'; ctx.beginPath(); ctx.arc(440, 210, 12, 0, Math.PI * 2); ctx.fill();
         texture.needsUpdate = true;
       };
       draw(24.6, 118);
@@ -11514,9 +11577,14 @@
         .map((line) => (line.length > 180 ? `${line.slice(0, 177)}...` : line));
     }
 
-    function buildFaultReportText(server) {
+    function buildFaultReportText(server, closeTarget) {
       const data = server.userData;
       const context = data.reportData;
+      // 报告关联的工单记录（引擎注入故障才有；盲测报告没有工单记录）。
+      const scoreRec = context?.faultId ? FaultEngine.getAll(server).find((r) => r.id === context.faultId) : null;
+      // v24 缺陷 2：报告里要写的工单就是本次关单的那一单；没关新单时（如盲测
+      // 报告、或重复点报告）回落到报告关联的工单记录。
+      const woRec = closeTarget || scoreRec;
       const history = TerminalManager.getCommandHistory(data.id, 8);
       const divider = '========================================';
       const lines = [
@@ -11584,13 +11652,23 @@
           : ['  未记录']),
         ''
       );
+      // v24 缺陷 2：根因行按模式区分——引擎注入故障不是盲测诊断；[处理结果]
+      // 写明工单编号与闭环状态，读真实工单记录，不写死。
+      const isEngineReport = !!context?.faultId;
+      const diagnosisText = context?.diagnosisLabel || data.diagnosis?.label || '未记录';
       lines.push(
         '[故障根因分析]',
-        `  盲测诊断结果：${context?.diagnosisLabel || data.diagnosis?.label || '未记录'}`,
+        `  ${isEngineReport ? '故障诊断结果' : '盲测诊断结果'}：${diagnosisText}`,
         '',
         '[处理结果]',
         `  处理动作：${actionText}`,
         `  备件消耗：${spareText}`,
+        ...(woRec
+          ? [
+              `  工单编号：${woRec.id}`,
+              `  工单状态：${woRec.workflow.closed ? '已闭环' : woRec.workflow.verified ? '待验收' : '处理中'}`,
+            ]
+          : []),
         '  当前状态：已恢复绿灯，系统运行正常',
         '',
         divider,
@@ -11598,7 +11676,6 @@
       );
 
       // v17：报告里附训练评分与排障时间线（九阶段闭环的复盘部分）。
-      const scoreRec = context?.faultId ? FaultEngine.getAll(server).find((r) => r.id === context.faultId) : null;
       if (scoreRec) {
         const score = TrainingScore.compute(server, scoreRec);
         lines.push(
@@ -11668,24 +11745,12 @@
         return;
       }
 
-      const text = buildFaultReportText(server);
-      const datePart = formatReportTimestamp().slice(0, 10);
-      const filename = `Fault_Report_${server.userData.id}_${datePart}.txt`;
-      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = filename;
-      anchor.style.display = 'none';
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-
       // v16：生成报告 = 工单验收关闭。只有关联到已验证维修记录的报告才关闭工单。
       // v22：一次报告关一单——先关报告关联的那单；如果它已关（或报告没关联到
       // 具体故障），再按顺序关最早的一单已验证未闭环工单。同一台先后修了两个
       // 故障时，点两次报告就能逐单闭环，不会有一单永远关不掉。
+      // v24 缺陷 2：先关单、再生成报告文本——报告里的评分与工单状态读的才是
+      // 关单后的真实状态（否则报告里的验证分只有 5/10、总分 95，与面板 100 不符）。
       const context = server.userData.reportData;
       let target = null;
       if (context?.faultId) {
@@ -11708,11 +11773,31 @@
           severity: target.severity,
           detail: '工单已关闭（故障处理报告已生成）',
         });
-        renderWorkOrders();
-        renderActiveFaults();
         if (typeof StatePersistence !== 'undefined' && StatePersistence.scheduleSave) {
           StatePersistence.scheduleSave();
         }
+      }
+
+      const text = buildFaultReportText(server, target);
+      const datePart = formatReportTimestamp().slice(0, 10);
+      const filename = `Fault_Report_${server.userData.id}_${datePart}.txt`;
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      if (target) {
+        // v24 缺陷 1：关单后同时刷新工单卡片、维修工单状态栏与故障时间线——
+        // 三处读同一份工单记录，否则状态栏和时间线会停在关单前的“待验收”。
+        renderWorkOrders();
+        renderActiveFaults();
+        updatePanel(server.userData);
         TerminalManager.printToTerminal(
           `[INFO] Work order ${target.id} closed.`,
           TERMINAL_COLORS.normal
@@ -11949,10 +12034,10 @@
         `<li class="state-row"><span>Fan 4</span>${fanCell('FAN4')}</li>`,
         `<li class="state-row"><span>CPU 温度</span><strong class="${thermal.cpuTemp >= 93 ? 'is-bad' : thermal.cpuTemp >= 80 ? 'is-warn' : 'is-good'}">${thermal.cpuTemp}°C${thermal.cpuThrottle ? ' · 降频中' : ' · 正常'}</strong></li>`,
         `<li class="state-row"><span>GPU 温度</span><strong class="${gpu.temp >= 90 ? 'is-bad' : gpu.temp >= 85 ? 'is-warn' : 'is-good'}">${gpu.temp}°C${gpu.throttle ? ' · 降频中' : ' · 正常'}</strong></li>`,
-        `<li class="state-row"><span>内存</span><strong class="${mem.offline || mem.ueTotal > 0 ? 'is-bad' : mem.ceTotal > 0 ? 'is-warn' : 'is-good'}">${mem.totalGiB}GB${mem.offline ? ' · 有 DIMM 下线' : mem.ueTotal > 0 ? ` · UE ${mem.ueTotal}` : mem.ceTotal > 0 ? ` · CE ${mem.ceTotal}` : ' · 正常'}</strong></li>`,
-        `<li class="state-row"><span>GPU 状态</span><strong class="${gpu.dropped ? 'is-bad' : gpu.driverFail ? 'is-bad' : gpu.eccVol > 0 || gpu.pcieGen < 4 ? 'is-warn' : 'is-good'}">${gpu.dropped ? '掉卡' : gpu.driverFail ? '驱动异常' : gpu.eccVol > 0 ? 'ECC 错误' : gpu.pcieGen < 4 ? `PCIe Gen${gpu.pcieGen} x${gpu.pcieWidth}` : '正常'}</strong></li>`,
-        `<li class="state-row"><span>网络</span><strong class="${net.down || net.ibDown ? 'is-bad' : net.loss > 0 || net.speedDowngrade ? 'is-warn' : 'is-good'}">${net.down ? 'eth0 DOWN' : net.ibDown ? 'ib0 DOWN' : net.loss > 0 ? `丢包 ${net.loss}%` : net.speedDowngrade ? '速率降级' : 'eth0 UP · 正常'}</strong></li>`,
-        `<li class="state-row"><span>磁盘</span><strong class="${disk.offline || disk.ioError ? 'is-bad' : disk.smartFail || disk.full ? 'is-warn' : 'is-good'}">${disk.offline ? '掉线' : disk.ioError ? 'I/O 错误' : disk.full ? '空间耗尽 100%' : disk.smartFail ? 'SMART 告警' : '正常'}</strong></li>`,
+        `<li class="state-row"><span>内存</span><strong class="${mem.offline || mem.ueTotal > 0 || mem.controllerFault || mem.dimms.some((d) => d.status === 'FAULT' || d.status === 'TRAIN-FAIL') ? 'is-bad' : mem.ceTotal > 0 || mem.dimms.some((d) => d.status !== 'OK') || mem.dimms.some((d) => d.speed < 4800) ? 'is-warn' : 'is-good'}">${mem.totalGiB}GB${mem.offline ? ' · 有 DIMM 下线' : mem.ueTotal > 0 ? ` · UE ${mem.ueTotal}` : mem.controllerFault ? ' · 控制器异常' : mem.dimms.some((d) => d.status === 'TRAIN-FAIL') ? ' · 训练失败' : mem.dimms.some((d) => d.status === 'FAULT') ? ' · DIMM 故障' : mem.dimms.some((d) => d.status === 'CHAN-DEG') ? ' · 通道降级' : mem.dimms.some((d) => d.status === 'SIZE-ERR') ? ' · 容量异常' : mem.ceTotal > 0 ? ` · CE ${mem.ceTotal}` : mem.dimms.some((d) => d.speed < 4800) ? ' · 频率下降' : mem.totalGiB < 1024 ? ' · 容量减少' : ' · 正常'}</strong></li>`,
+        `<li class="state-row"><span>GPU 状态</span><strong class="${gpu.dropped ? 'is-bad' : gpu.driverFail ? 'is-bad' : gpu.unrecognized ? 'is-bad' : gpu.eccVol > 0 || gpu.pcieGen < 4 ? 'is-warn' : 'is-good'}">${gpu.dropped ? '掉卡' : gpu.driverFail ? '驱动异常' : gpu.unrecognized ? '未识别' : gpu.eccVol > 0 ? 'ECC 错误' : gpu.pcieGen < 4 ? `PCIe Gen${gpu.pcieGen} x${gpu.pcieWidth}` : '正常'}</strong></li>`,
+        `<li class="state-row"><span>网络</span><strong class="${net.down || net.ibDown ? 'is-bad' : net.loss > 0 || net.speedDowngrade ? 'is-warn' : 'is-good'}">${net.down ? (net.ifaces.down === 'ib0' ? 'ib0 DOWN' : 'eth0 DOWN') : net.ibDown ? 'ib0 DOWN' : net.loss > 0 ? `丢包 ${net.loss}%` : net.speedDowngrade ? '速率降级' : 'eth0 UP · 正常'}</strong></li>`,
+        `<li class="state-row"><span>磁盘</span><strong class="${disk.offline || disk.ioError || disk.mediaErrors > 0 || disk.fsCorrupt ? 'is-bad' : disk.smartFail || disk.full || disk.slow || disk.raidDegraded || disk.raidRebuild || disk.capErr || disk.rwErr || disk.inodeFull || disk.diskReadonly || disk.diskLife || disk.logGrowth ? 'is-warn' : 'is-good'}">${disk.offline ? '掉线' : disk.ioError ? 'I/O 错误' : disk.mediaErrors > 0 ? '介质错误' : disk.fsCorrupt ? '文件系统损坏' : disk.full ? '空间耗尽 100%' : disk.smartFail ? 'SMART 告警' : disk.slow ? '读写缓慢' : disk.raidDegraded ? 'RAID 降级' : disk.raidRebuild ? 'RAID 重建中' : disk.capErr ? '容量识别异常' : disk.rwErr || disk.diskReadonly ? '只读' : disk.inodeFull ? 'inode 耗尽' : disk.diskLife ? '寿命告警' : disk.logGrowth ? '日志暴涨' : '正常'}</strong></li>`,
         `<li class="state-row"><span>电源</span><strong class="${power.psuFail.length > 0 ? 'is-bad' : power.redundancyLost ? 'is-warn' : 'is-good'}">${power.psuFail.length > 0 ? `${power.psuFail.join('、')} 故障` : power.redundancyLost ? '冗余丢失' : 'PSU1/PSU2 正常'}</strong></li>`,
         `<li class="state-row"><span>BMC 通信</span><strong class="${bmc.down ? 'is-bad' : bmc.slow ? 'is-warn' : 'is-good'}">${bmc.down ? '中断（ipmitool 不可用）' : bmc.slow ? '响应缓慢' : '正常'}</strong></li>`,
       ];
@@ -12031,7 +12116,7 @@
             const steps = workflowSteps(server, rec);
             const current = steps.find((s) => !s.done);
             const stageText = rec.workflow.closed
-              ? '已关闭'
+              ? '已闭环'
               : rec.workflow.verified
                 ? '待验收'
                 : rec.status === 'repaired'
@@ -12889,7 +12974,7 @@
         }
         const statusText = rec.status === 'repaired'
           ? rec.workflow.closed
-            ? '已关闭'
+            ? '已闭环'
             : rec.workflow.verified
               ? '已维修 · 待验收'
               : '已维修 · 待验证'
@@ -13141,26 +13226,34 @@
         return 8000;
       };
       if (rec.category === 'memory') {
-        const slot = mem.dimms.find((d) => d.slot === rec.location) || {};
-        check(
-          slot.status !== 'OFFLINE' && slot.status !== 'UE',
-          `edac-util: ${rec.location} back online, no active CE/UE (cumulative history ${slot.ce || 0} CE / ${slot.ue || 0} UE kept)`
-        );
-        check(
-          slot.size === 256,
-          `dmidecode: ${rec.location} capacity restored to ${slot.size || 0}GB (expected 256GB), total memory ${mem.totalGiB}GB`
-        );
-        if (fx.chanDegraded) {
-          check(slot.size === 256, `dmidecode: ${rec.location} channel recovered, capacity ${slot.size || 0}GB (expected 256GB)`);
-        }
-        if (fx.trainFail) {
-          check(slot.status !== 'TRAIN-FAIL' && slot.status !== 'OFFLINE', `dmidecode: ${rec.location} training passed, back online`);
+        // v24 (H14)：位置是 CPU0/CPU1 的控制器级故障（MCE / 内存控制器异常）
+        // 没有对应的 DIMM 插槽——跳过按插槽的容量检查，改查控制器状态；否则
+        // slot.size 永远是 undefined，验证恒失败（capacity restored to 0GB）。
+        const isDimmSlot = /^DIMM_[AB][12]$/.test(rec.location || '');
+        if (isDimmSlot) {
+          const slot = mem.dimms.find((d) => d.slot === rec.location) || {};
+          check(
+            slot.status !== 'OFFLINE' && slot.status !== 'UE',
+            `edac-util: ${rec.location} back online, no active CE/UE (cumulative history ${slot.ce || 0} CE / ${slot.ue || 0} UE kept)`
+          );
+          check(
+            slot.size === 256,
+            `dmidecode: ${rec.location} capacity restored to ${slot.size || 0}GB (expected 256GB), total memory ${mem.totalGiB}GB`
+          );
+          if (fx.chanDegraded) {
+            check(slot.size === 256, `dmidecode: ${rec.location} channel recovered, capacity ${slot.size || 0}GB (expected 256GB)`);
+          }
+          if (fx.trainFail) {
+            check(slot.status !== 'TRAIN-FAIL' && slot.status !== 'OFFLINE', `dmidecode: ${rec.location} training passed, back online`);
+          }
+          if (fx.freqDrop) {
+            check(slot.speed === 4800, `dmidecode: ${rec.location} frequency restored to ${slot.speed || 0} MT/s (expected 4800)`);
+          }
+        } else if (fx.mce) {
+          check(!mem.controllerFault, 'dmesg: no new Machine Check Exceptions, memory controller normal');
         }
         if (fx.mcFault) {
           check(!mem.dimms.some((d) => d.status === 'FAULT'), 'edac-util: memory controller recovered, all channels normal');
-        }
-        if (fx.freqDrop) {
-          check(slot.speed === 4800, `dmidecode: ${rec.location} frequency restored to ${slot.speed || 0} MT/s (expected 4800)`);
         }
         // 注意：不检查“同一插槽无任何活动内存记录”——同一插槽上可能还有
         // 另一条独立记录（例如先注的 CE），它有自己的维修流程；只核对
@@ -13480,7 +13573,11 @@
       data.faultLabel = fault.label;
       data.faultSeverity = fault.level;
       data.faultColor = fault.color;
-      data.faultLog = fault.log;
+      // v24 (H21)：同 syncLegacy，面板故障日志过 obs 门控——dmesg 不输出的
+      // 故障不写完整日志，只给线索的写线索文本。
+      const faultObs = FaultEngine.obsFor(fault.id, null);
+      const faultShown = faultObs.dmesg === 'full' ? fault.log : faultObs.dmesg === 'clue' ? BLIND_FAULT_CLUES[fault.id] || fault.log : null;
+      data.faultLog = faultShown;
       data.blindFault = false;
       data.diagnosed = false;
       data.diagnosis = null;
@@ -13495,14 +13592,16 @@
         data.faultLogs = [];
       }
 
-      data.faultLogs.push({
-        id: `${fault.id}-${timestamp}`,
-        type: fault.id,
-        label: fault.label,
-        level: fault.level,
-        message: fault.log,
-        timestamp,
-      });
+      if (faultShown) {
+        data.faultLogs.push({
+          id: `${fault.id}-${timestamp}`,
+          type: fault.id,
+          label: fault.label,
+          level: fault.level,
+          message: faultShown,
+          timestamp,
+        });
+      }
 
       // v16：旧版直接注入也记一条历史事件（SEL / 时间线里可见）。
       FaultEngine.logEvent(server.userData.id, {
@@ -13857,7 +13956,15 @@
       rise(airflowHot, 1.6);
       if (cduDynamic && now - cduLastUpdate > 2) {
         cduLastUpdate = now;
-        cduDynamic.draw(24.2 + Math.sin(now * 0.1) * 0.6, 116 + Math.sin(now * 0.23) * 4);
+        // v24 (H19)：CDU 屏从统一液冷状态驱动——CDU 故障时流量 0、温度 32°C、
+        // PUMP FAULT；冷却液不足时流量低、PUMP LOW FLOW；不再永远显示 NORMAL。
+        const cduFault = serverNodes.some((s) => FaultEngine.powerState(s).cduFault);
+        const cduLow = !cduFault && serverNodes.some((s) => FaultEngine.powerState(s).coolantFlow < 5);
+        cduDynamic.draw(
+          cduFault ? 32.0 : 24.2 + Math.sin(now * 0.1) * 0.6,
+          cduFault ? 0 : cduLow ? 20 : 116 + Math.sin(now * 0.23) * 4,
+          cduFault ? 'FAULT' : cduLow ? 'LOW' : 'NORMAL'
+        );
         updateDashboard();
       }
 
@@ -15357,16 +15464,23 @@
           }
         }
         if (engineLines.length === 0) {
-          const entry = this.getFaultKernelEntry();
-          if (entry) {
-            // v17：无引擎记录的旧版故障（直接注入）也走可观测性：初级给明确行，
-            // 中级只给症状线索，高级不产生直接内核日志。
-            const diff = TrainingState.difficulty;
-            if (diff === 'beginner') {
-              lines.push({ text: `${stamp(1456.789012)} [${this.getTimestamp()}] ${entry.line}`, color: entry.color });
-            } else if (diff === 'intermediate') {
-              const clue = BLIND_FAULT_CLUES[this.currentServer?.userData.faultType] || entry.line;
-              lines.push({ text: `${stamp(1456.789012)} [${this.getTimestamp()}] ${clue}`, color: TERMINAL_COLORS.warning });
+          // v24 (H22)：legacy 回退只给“没有任何引擎记录也没有注入事件”的旧版
+          // 直接注入用——dmesgLines 为空是因为 obs 门控（obs:'none'）时绝不用，
+          // 否则会给 VRAM-OOM / CUDA 失败 / 任务退出凭空报一条 Xid 79 掉卡。
+          const hasEngineRecords = FaultEngine.getActive(this.currentServer).length > 0 || FaultEngine.getAll(this.currentServer).length > 0;
+          const hasInjectEvents = FaultEngine.eventsFor(this.currentServer).some((ev) => ev.kind === 'inject');
+          if (!hasEngineRecords && !hasInjectEvents) {
+            const entry = this.getFaultKernelEntry();
+            if (entry) {
+              // v17：无引擎记录的旧版故障（直接注入）也走可观测性：初级给明确行，
+              // 中级只给症状线索，高级不产生直接内核日志。
+              const diff = TrainingState.difficulty;
+              if (diff === 'beginner') {
+                lines.push({ text: `${stamp(1456.789012)} [${this.getTimestamp()}] ${entry.line}`, color: entry.color });
+              } else if (diff === 'intermediate') {
+                const clue = BLIND_FAULT_CLUES[this.currentServer?.userData.faultType] || entry.line;
+                lines.push({ text: `${stamp(1456.789012)} [${this.getTimestamp()}] ${clue}`, color: TERMINAL_COLORS.warning });
+              }
             }
           }
         }
@@ -15390,7 +15504,11 @@
           const entryStamp = entry.hist ? formatLogTime(entry.time) : stamp;
           lines.push({ text: `${entryStamp} ${hostname} ${entry.text}`, color: TERMINAL_COLORS[entry.color] || TERMINAL_COLORS.error });
         }
-        if (FaultEngine.journalLines(this.currentServer).length === 0) {
+        // v24 (H22)：与 dmesg 同理，legacy 回退只给没有任何引擎记录也没有注入
+        // 事件的旧版直接注入用；obs 门控导致 journalLines 为空时绝不用。
+        const hasEngineRecords = FaultEngine.getActive(this.currentServer).length > 0 || FaultEngine.getAll(this.currentServer).length > 0;
+        const hasInjectEvents = FaultEngine.eventsFor(this.currentServer).some((ev) => ev.kind === 'inject');
+        if (FaultEngine.journalLines(this.currentServer).length === 0 && !hasEngineRecords && !hasInjectEvents) {
           const entry = this.getFaultKernelEntry();
           if (entry) {
             const diff = TrainingState.difficulty;
@@ -15402,7 +15520,7 @@
             }
             lines.push({ text: `${stamp} ${hostname} systemd[1]: Detected hardware fault, entering degraded state.`, color: TERMINAL_COLORS.warning });
           }
-        } else {
+        } else if (FaultEngine.journalLines(this.currentServer).length > 0) {
           lines.push({ text: `${stamp} ${hostname} systemd[1]: Detected hardware fault, entering degraded state.`, color: TERMINAL_COLORS.warning });
         }
         if (kernelOnly) {
@@ -15559,6 +15677,18 @@
             TERMINAL_COLORS.error
           );
         }
+        // v24 (H2)：设备未枚举时，全部子命令都必须报找不到卡——原来检查在分发
+        // 之后，--query-gpu / pmon / dmon / -q / topo -m 只查 dropped，会对一个
+        // 不存在的设备报出温度、时钟和进程。与 driverFail 检查同位置。
+        if (gpu.unrecognized) {
+          return this.mkLines(
+            [
+              'No devices were found',
+              '[WARN] GPU 0 unrecognized: device not enumerated on the PCIe bus (no such device in lspci -nn); check the hardware installation and PCIe link.',
+            ].join('\n'),
+            TERMINAL_COLORS.error
+          );
+        }
         // v17：--query-gpu / -l / pmon / dmon 子命令。
         if (args.some((a) => a.startsWith('--query-gpu'))) {
           return this.linesNvidiaSmiQueryGpu(args);
@@ -15604,24 +15734,8 @@
             TERMINAL_COLORS.error
           );
         }
-        if (gpu.unrecognized) {
-          const lines = this.mkLines(
-            [
-              '+-----------------------------------------------------------------------------+',
-              '| NVIDIA-SMI 550.54.14              Driver Version: 550.54.14      CUDA Version: 12.4 |',
-              '|-------------------------------+----------------------+----------------------+',
-              '| GPU  Name        Persistence-M | Bus-Id        Disp.A | Volatile Uncorr. ECC |',
-              '| Fan  Temp  Perf  Pwr:Usage/Cap |         Memory-Usage | GPU-Util  Compute M. |',
-              '|===============================+======================+======================|',
-              '|   0  Not Found    On           | 00000000:00:1E.0 Off |                  N/A |',
-              '| N/A  N/A     N/A  N/A / 700W   |      N/A / 81920MiB  |     N/A      Default |',
-              '+-------------------------------+----------------------+----------------------+',
-            ].join('\n'),
-            TERMINAL_COLORS.error
-          );
-          lines.push({ text: '[WARN] GPU 0 unrecognized: device not enumerated on the PCIe bus (no such device in lspci -nn); check the hardware installation and PCIe link.', color: TERMINAL_COLORS.warning });
-          return lines;
-        }
+        // v24 (H2)：原来的未识别基础表已移到分发前的 early return，子命令与基础
+        // 命令同判，不再留第二份分支。
         const gpuModel = this.currentServer?.userData.gpuModel || 'NVIDIA H100';
         const gpuShort = gpuModel.replace(/^NVIDIA\s+/i, '');
         const boardName = gpuShort === 'H200' ? 'NVIDIA H200 141GB HBM3e' : 'NVIDIA H100 80GB HBM3';
@@ -15902,21 +16016,20 @@
         const lines = [
           'NAME      MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS',
         ];
-        if (disk.offline) {
-          lines.push(
-            'sda         8:0    0  3.5T  0 disk               disk error',
-            '└─sda1      8:1    0  3.5T  0 part /'
-          );
-        } else {
+        // v24 (H6)：掉线的盘不再列出——sda 掉线去 sda/sda1，nvme0n1 掉线去
+        // nvme 行；/dev/sdb 本来就不在列表里。下面 [ERROR] 行说明设备掉了。
+        if (!disk.offline || disk.offlineDevice !== '/dev/sda') {
           lines.push(
             `sda         8:0    0  ${disk.capErr ? '1.8T' : '3.5T'}  0 disk`,
             `└─sda1      8:1    0  ${disk.capErr ? '1.8T' : '3.5T'}  0 part ${disk.ioError || disk.rwErr || disk.diskReadonly ? '/ (ro)' : '/'}`
           );
         }
-        lines.push(
-          'nvme0n1   259:0    0  3.8T  0 disk',
-          '└─nvme0n1p1 259:1  0  3.8T  0 part /data'
-        );
+        if (!disk.offline || disk.offlineDevice !== '/dev/nvme0n1') {
+          lines.push(
+            'nvme0n1   259:0    0  3.8T  0 disk',
+            '└─nvme0n1p1 259:1  0  3.8T  0 part /data'
+          );
+        }
         if (disk.raidDegraded) {
           lines.push('md0         9:0    0  7.0T  0 raid1 [U_]');
         }
@@ -15925,7 +16038,7 @@
         }
         const out = this.mkLines(lines.join('\n'), disk.offline || disk.ioError ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal);
         if (disk.offline) {
-          out.push({ text: '[ERROR] I/O error, dev sda, sector 123456', color: TERMINAL_COLORS.error });
+          out.push({ text: '[ERROR] I/O error, sector 123456 (device offline)', color: TERMINAL_COLORS.error });
         } else if (disk.ioError || disk.rwErr) {
           out.push({ text: '[ERROR] Filesystem /dev/sda1 has been remounted read-only (ro).', color: TERMINAL_COLORS.error });
         }
@@ -15973,6 +16086,11 @@
           const stat = gpu.procStalled ? 'D' : stalled ? 'D' : 'R';
           const mem = gpu.vramOom ? '94.2' : '12.4';
           rows.push(`root        2048  ${cpu} ${mem} 18204000 9420800 ?        ${stat}    Sep14 ${stalled ? '  0:00' : '312:44'} python3 train.py --config config.yaml`);
+        }
+        // v24 (H8)：OOM 的失控进程必须在进程表里出现——pid 4242 吃掉了约 1000GiB，
+        // 与 free / dmesg 里“Killed process 4242”是同一进程。
+        if (this.hasFault('oom')) {
+          rows.push('root        4242  98.0 97.7 1073741824 1048576000 ?        R    Sep14  12:04 python3 train.py');
         }
         const lines = this.mkLines([head, ...rows].join('\n'));
         if (gpu.procStalled) {
@@ -16095,13 +16213,23 @@
           `sysfs on /sys type sysfs (rw,nosuid,nodev,noexec,relatime)`,
           `proc on /proc type proc (rw,nosuid,nodev,noexec,relatime)`,
           `udev on /dev type devtmpfs (rw,nosuid,relatime,size=512G)`,
-          ro
-            ? '/dev/sda1 on / type ext4 (ro,relatime,errors=remount-ro)'
-            : '/dev/sda1 on / type ext4 (rw,relatime,errors=remount-ro)',
-          '/dev/nvme0n1p1 on /data type ext4 (rw,relatime)',
-          'tmpfs on /dev/shm type tmpfs (rw,nosuid,nodev)',
         ];
+        // v24 (H6)：掉线的盘不在挂载表里。
+        if (!(disk.offline && disk.offlineDevice === '/dev/sda')) {
+          rows.push(
+            ro
+              ? '/dev/sda1 on / type ext4 (ro,relatime,errors=remount-ro)'
+              : '/dev/sda1 on / type ext4 (rw,relatime,errors=remount-ro)'
+          );
+        }
+        if (!(disk.offline && disk.offlineDevice === '/dev/nvme0n1')) {
+          rows.push('/dev/nvme0n1p1 on /data type ext4 (rw,relatime)');
+        }
+        rows.push('tmpfs on /dev/shm type tmpfs (rw,nosuid,nodev)');
         const lines = this.mkLines(rows.join('\n'), ro ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal);
+        if (disk.offline) {
+          lines.push({ text: `[WARN] ${disk.offlineDevice} not mounted (device offline).`, color: TERMINAL_COLORS.warning });
+        }
         if (ro) {
           lines.push({ text: '[ERROR] Root filesystem is mounted read-only (ro); writes will fail. Investigate the disk/filesystem fault first; do not reboot directly.', color: TERMINAL_COLORS.error });
         }
@@ -16110,7 +16238,9 @@
 
       linesIbstat(args) {
         const net = FaultEngine.netState(this.currentServer);
-        const down = net.ibDown || net.rdmaFault || net.cxFault;
+        // v24 (H16)：RDMA QP 错误是传输层错误，不是链路 down——端口保持 Active，
+        // 另加 QP 错误警告；只有 ibDown / cxFault 才让端口 Down。
+        const down = (net.ibDown && net.ifaces.ibDown === 'ib0') || net.cxFault;
         const lines = [
           'CA \'mlx5_0\'',
           '        CA type: MT4125',
@@ -16132,12 +16262,16 @@
         if (down) {
           lines.push('[ERROR] InfiniBand port Down: check ibstat, ibv_devinfo, rdma link, and the cables/switch.');
         }
+        if (!down && net.rdmaFault) {
+          lines.push('[WARN] RDMA QP error: connection broken, port link is still Active — check QP state, not the link.');
+        }
         return this.mkLines(lines.join('\n'), down ? TERMINAL_COLORS.error : TERMINAL_COLORS.normal);
       },
 
       linesIbvDevinfo(args) {
         const net = FaultEngine.netState(this.currentServer);
-        const down = net.ibDown || net.rdmaFault || net.cxFault;
+        // v24 (H16)：同 ibstat，rdmaFault 不拉 Down。
+        const down = (net.ibDown && net.ifaces.ibDown === 'ib0') || net.cxFault;
         const lines = [
           'hca_id: mlx5_0',
           '        transport:                      InfiniBand (0)',
@@ -16161,37 +16295,51 @@
         if (net.cxFault) {
           lines.push('[ERROR] ConnectX firmware fault; the port cannot be activated.');
         }
+        if (!down && net.rdmaFault) {
+          lines.push('[WARN] RDMA QP error: connection broken, port state is still ACTIVE.');
+        }
         return this.mkLines(lines.join('\n'), down ? TERMINAL_COLORS.error : TERMINAL_COLORS.normal);
       },
 
       linesRdma(args) {
         const net = FaultEngine.netState(this.currentServer);
-        const down = net.ibDown || net.rdmaFault || net.cxFault;
+        // v24 (H16)：同 ibstat，rdmaFault 不拉 Down。
+        const down = (net.ibDown && net.ifaces.ibDown === 'ib0') || net.cxFault;
         const sub = (args[0] || '').toLowerCase();
         if (sub !== 'link' && sub !== '') {
           return [{ text: `rdma: unknown command "${sub}", try "rdma link"`, color: TERMINAL_COLORS.error }];
         }
+        // v24 (H18)：eth0 的 DOWN 只看 eth0 的故障；v24 (H16)：rdmaFault 时
+        // ib0 保持 ACTIVE，另加 QP 错误警告。
+        const ethDown = net.down && net.ifaces.down === 'eth0';
         const lines = [
           'link ib0/1 state ' + (down ? 'DOWN' : 'ACTIVE') + ' physical_state ' + (down ? 'DISABLED' : 'LINK_UP') + ' netdev ib0',
-          'link eth0/1 state ' + (net.down ? 'DOWN' : 'ACTIVE') + ' physical_state ' + (net.down ? 'DISABLED' : 'LINK_UP') + ' netdev eth0',
+          'link eth0/1 state ' + (ethDown ? 'DOWN' : 'ACTIVE') + ' physical_state ' + (ethDown ? 'DISABLED' : 'LINK_UP') + ' netdev eth0',
         ];
+        if (!down && net.rdmaFault) {
+          lines.push('[WARN] RDMA QP error: ib0 link is ACTIVE, the queue pair is broken.');
+        }
         if (net.roceCongested) {
           lines.push('[WARN] RoCE congestion: PFC pause frames keep growing. Check the switch congestion control and traffic.');
         }
-        return this.mkLines(lines.join('\n'), down || net.roceCongested ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal);
+        return this.mkLines(lines.join('\n'), down || net.roceCongested || net.rdmaFault ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal);
       },
 
       linesDf(args) {
         const disk = FaultEngine.diskState(this.currentServer);
         if (args.includes('-i')) {
-          const out = this.mkLines(
-            [
-              'Filesystem      Inodes  IUsed   IFree IUse% Mounted on',
+          // v24 (H6)：sda 掉线时 df -i 也不再列 sda1。
+          const inodeRows = ['Filesystem      Inodes  IUsed   IFree IUse% Mounted on'];
+          if (!(disk.offline && disk.offlineDevice === '/dev/sda')) {
+            inodeRows.push(
               disk.inodeFull
                 ? '/dev/sda1      2240000 2240000       0 100% /'
-                : '/dev/sda1      2240000  380000 1860000  17% /',
-              'tmpfs           6400000    1200 6398800   1% /dev/shm',
-            ].join('\n'),
+                : '/dev/sda1      2240000  380000 1860000  17% /'
+            );
+          }
+          inodeRows.push('tmpfs           6400000    1200 6398800   1% /dev/shm');
+          const out = this.mkLines(
+            inodeRows.join('\n'),
             disk.inodeFull ? TERMINAL_COLORS.error : TERMINAL_COLORS.normal
           );
           if (disk.inodeFull) {
@@ -16199,20 +16347,37 @@
           }
           return out;
         }
-        const out = this.mkLines(
-          [
-            'Filesystem      Size  Used Avail Use% Mounted on',
-            disk.full
-              ? '/dev/sda1       3.5T  3.5T     0 100% /'
+        // v24 (H6/H9/H10)：掉线的 sda 不再列出；日志暴涨时已用 3.3T、可用 0.2T、
+        // 94%，与 du 的 3.3T / 2.8T 日志一致；容量识别异常时 Size 按 1.8T 算
+        //（已用 1.2T、可用 0.6T、67%），与 lsblk / smartctl 一致。
+        const sdaOffline = disk.offline && disk.offlineDevice === '/dev/sda';
+        const sdaSize = disk.capErr ? '1.8T' : '3.5T';
+        const sdaAvail = disk.capErr ? '0.6T' : '2.3T';
+        const sdaUsePct = disk.capErr ? '67%' : '35%';
+        const sdaRow = sdaOffline
+          ? null
+          : disk.full
+            ? '/dev/sda1       3.5T  3.5T     0 100% /'
+            : disk.logGrowth
+              ? '/dev/sda1       3.5T  3.3T   0.2T  94% /'
               : disk.ioError || disk.rwErr
-                ? '/dev/sda1       3.5T  1.2T  2.3T  35% / (ro)'
-                : '/dev/sda1       3.5T  1.2T  2.3T  35% /',
-            'tmpfs           512G     0  512G   0% /dev/shm',
-          ].join('\n'),
-          disk.full || disk.ioError ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal
+                ? `/dev/sda1       ${sdaSize}  1.2T  ${sdaAvail}  ${sdaUsePct} / (ro)`
+                : `/dev/sda1       ${sdaSize}  1.2T  ${sdaAvail}  ${sdaUsePct} /`;
+        const dfRows = ['Filesystem      Size  Used Avail Use% Mounted on'];
+        if (sdaRow) {
+          dfRows.push(sdaRow);
+        }
+        dfRows.push('tmpfs           512G     0  512G   0% /dev/shm');
+        const out = this.mkLines(
+          dfRows.join('\n'),
+          disk.full || disk.ioError || disk.logGrowth ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal
         );
-        if (disk.full) {
+        if (sdaOffline) {
+          out.push({ text: `[${this.getTimestamp()}] [ERROR] root filesystem not available (device offline)`, color: TERMINAL_COLORS.error });
+        } else if (disk.full) {
           out.push({ text: `[${this.getTimestamp()}] [ERROR] No space left on device`, color: TERMINAL_COLORS.error });
+        } else if (disk.logGrowth) {
+          out.push({ text: '[WARN] /var/log/journal is 2.8T and still growing; disk 94% used. Check log rotation (logrotate) and the journald configuration.', color: TERMINAL_COLORS.warning });
         } else if (disk.ioError || disk.rwErr) {
           out.push({ text: `[${this.getTimestamp()}] [ERROR] Filesystem /dev/sda1 has been remounted read-only (ro).`, color: TERMINAL_COLORS.error });
         }
@@ -16239,8 +16404,8 @@
         if (dev !== '/dev/sda') {
           return [{ text: `Smartctl open device: ${dev} failed: No such device`, color: TERMINAL_COLORS.error }];
         }
-        if (disk.offline) {
-          return [{ text: 'Smartctl open device: /dev/sda failed: No such device', color: TERMINAL_COLORS.error }];
+        if (disk.offline && dev === disk.offlineDevice) {
+          return [{ text: `Smartctl open device: ${dev} failed: No such device`, color: TERMINAL_COLORS.error }];
         }
         const failed = disk.smartFail;
         const lines = [
@@ -16250,7 +16415,7 @@
           'Device Model:     SAMSUNG MZQL23T8HCLS-00A07',
           'Serial Number:    S67XNX0T100001',
           'Firmware Version: GDC5602Q',
-          'User Capacity:    3,500,000,000,000 bytes [3.5 TB]',
+          'User Capacity:    ' + (disk.capErr ? '1,800,000,000,000 bytes [1.8 TB]' : '3,500,000,000,000 bytes [3.5 TB]'),
           'Sector Size:      512 bytes logical/physical',
           'Rotation Rate:    Solid State Device',
           'Form Factor:      2.5 inches',
@@ -16278,6 +16443,14 @@
       linesNvme(args) {
         const disk = FaultEngine.diskState(this.currentServer);
         if (args.includes('list')) {
+          // v24 (H11)：NVMe 控制器挂掉（mediaErrors>0）时枚举不到设备；nvme 盘
+          // 掉线时同样不在列表里。
+          if (disk.mediaErrors > 0) {
+            return [{ text: 'nvme: Failed to enumerate NVMe devices: nvme0 controller is down (CSTS=0xffffffff)', color: TERMINAL_COLORS.error }];
+          }
+          if (disk.offline && disk.offlineDevice === '/dev/nvme0n1') {
+            return [{ text: 'nvme: No NVMe devices found (/dev/nvme0 offline)', color: TERMINAL_COLORS.error }];
+          }
           return this.mkLines(
             [
               'Node                  SN                   Model                                    Namespace Usage                      Format           FW Rev',
@@ -16290,6 +16463,9 @@
           const dev = args.find((a) => a.startsWith('/dev/'));
           if (!dev) {
             return [{ text: 'nvme: missing device argument', color: TERMINAL_COLORS.error }];
+          }
+          if (disk.offline && disk.offlineDevice === '/dev/nvme0n1') {
+            return [{ text: `nvme: smart-log failed: ${dev} not found (device offline)`, color: TERMINAL_COLORS.error }];
           }
           const mediaErrors = disk.mediaErrors;
           const lines = [
@@ -16308,10 +16484,11 @@
             'power_on_hours                      : 18,432',
             'unsafe_shutdowns                    : 3',
             `media_errors                        : ${mediaErrors}`,
-            'num_err_log_entries                 : 0',
+            // v24 (H11)：控制器挂掉时错误日志计数不再是 0——介质错误都记在这里。
+            `num_err_log_entries                 : ${mediaErrors}`,
           ];
           if (mediaErrors > 0) {
-            lines.push('[ERROR] NVMe media errors detected, drive degrading');
+            lines.push('[ERROR] NVMe controller is down (CSTS=0xffffffff); smart log may be stale, drive degrading');
           }
           if (disk.diskLife) {
             lines.push('[WARN] NVMe endurance warning: Percentage Used 92%, plan replacement');
@@ -16339,7 +16516,10 @@
             : slow
               ? 'sda              12.40    512.00     0.00   0.00  480.00    41.29    8.20    256.00     0.00   0.00  320.00    31.22    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00  124.60  99.80'
               : 'sda              12.40    512.00     0.00   0.00    2.10    41.29    8.20    256.00     0.00   0.00    1.80    31.22    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.42   1.20',
-          'nvme0n1          18.60    768.00     0.00   0.00    1.40    41.29   12.40    384.00     0.00   0.00    1.10    30.97    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.31   2.40',
+          // v24 (H11)：NVMe 控制器挂掉或 nvme 盘掉线时，nvme0n1 不再做 I/O。
+          disk.mediaErrors > 0 || (disk.offline && disk.offlineDevice === '/dev/nvme0n1')
+            ? 'nvme0n1          0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00   0.00'
+            : 'nvme0n1          18.60    768.00     0.00   0.00    1.40    41.29   12.40    384.00     0.00   0.00    1.10    30.97    0.00      0.00     0.00   0.00    0.00     0.00    0.00    0.00    0.31   2.40',
         ];
         const out = this.mkLines(lines.join('\n'), slow ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal);
         if (slow) {
@@ -16368,10 +16548,18 @@
           return [{ text: `Command "${sub}" is unknown, try "ip help".`, color: TERMINAL_COLORS.error }];
         }
         const showAddr = sub === 'a' || sub === 'addr' || sub === 'address' || sub === '' || sub === '-s';
-        const ethState = net.down ? 'DOWN' : net.opticFault ? 'DOWN' : 'UP';
-        const ethFlags = net.down || net.opticFault ? '<BROADCAST,MULTICAST>' : '<BROADCAST,MULTICAST,UP,LOWER_UP>';
-        const ibState = net.ibDown ? 'DOWN' : 'UP';
-        const ibFlags = net.ibDown ? '<BROADCAST,MULTICAST>' : '<BROADCAST,MULTICAST,UP,LOWER_UP>';
+        // v24 (H17/H18)：eth0/ib0 各自只看自己的故障——注在 ib0 的 down/optic
+        // 不拉 eth0，注在 eth0 的也不拉 ib0；计数器同理。
+        const ethLinkDown = (net.down && net.ifaces.down === 'eth0') || (net.opticFault && net.ifaces.optic === 'eth0');
+        const ibLinkDown = (net.ibDown && net.ifaces.ibDown === 'ib0') || (net.down && net.ifaces.down === 'ib0') || (net.opticFault && net.ifaces.optic === 'ib0') || net.cxFault;
+        const ethState = ethLinkDown ? 'DOWN' : 'UP';
+        const ethFlags = ethLinkDown ? '<BROADCAST,MULTICAST>' : '<BROADCAST,MULTICAST,UP,LOWER_UP>';
+        const ibState = ibLinkDown ? 'DOWN' : 'UP';
+        const ibFlags = ibLinkDown ? '<BROADCAST,MULTICAST>' : '<BROADCAST,MULTICAST,UP,LOWER_UP>';
+        const ethRxErrors = net.ifaces.rx === 'eth0' ? net.rxErrors : 0;
+        const ethTxErrors = net.ifaces.tx === 'eth0' ? net.txErrors : 0;
+        const ethCrcErrors = net.ifaces.crc === 'eth0' ? net.crcErrors : 0;
+        const ethLoss = net.ifaces.loss === 'eth0' ? net.loss : 0;
         const lines = [];
         if (sub !== 'link' && sub !== 'l') {
           lines.push(
@@ -16383,7 +16571,7 @@
         }
         lines.push(`2: eth0: ${ethFlags} mtu 1500 qdisc mq state ${ethState} group default qlen 1000`);
         lines.push('    link/ether 00:1e:67:aa:bb:cc brd ff:ff:ff:ff:ff:ff');
-        if (net.down || net.opticFault) {
+        if (ethLinkDown) {
           lines.push(`    product: ${nicModel}`);
           lines.push('    inet: <none>');
         } else {
@@ -16394,28 +16582,31 @@
         if (stats) {
           lines.push(
             '    RX: bytes  packets  errors  dropped missed  mcast',
-            `    ${net.down ? 0 : 482103948}  ${net.down ? 0 : 812340}  ${net.rxErrors}  ${net.loss > 0 ? 2841 : 0}       0       0`,
+            `    ${ethLinkDown ? 0 : 482103948}  ${ethLinkDown ? 0 : 812340}  ${ethRxErrors}  ${ethLoss > 0 ? 2841 : 0}       0       0`,
             '    TX: bytes  packets  errors  dropped carrier collsns',
-            `    ${net.down ? 0 : 391204822}  ${net.down ? 0 : 790123}  ${net.txErrors}  0       0       0`
+            `    ${ethLinkDown ? 0 : 391204822}  ${ethLinkDown ? 0 : 790123}  ${ethTxErrors}  0       0       0`
           );
         }
         if (sub !== 'link' && sub !== 'l') {
           lines.push(`3: ib0: ${ibFlags} mtu 2044 qdisc mq state ${ibState} group default qlen 256`);
           lines.push('    link/infiniband 80:00:02:08:fe:80:00:00:00:00:00:00:00:00:00:00 brd 00:00:00:00:00:00:00:00:00:00');
-          if (net.ibDown) {
+          if (ibLinkDown) {
             lines.push('    inet: <none>');
           } else {
             lines.push('    inet 10.20.40.41/24 brd 10.20.40.255 scope global ib0');
             lines.push('       valid_lft forever preferred_lft forever');
           }
         }
-        const bad = net.down || net.opticFault || net.ibDown || net.rxErrors > 0 || net.crcErrors > 0 || net.mtuMismatch || net.multiNodeFail || net.rdmaFault;
+        const bad = ethLinkDown || ibLinkDown || ethRxErrors > 0 || ethCrcErrors > 0 || net.mtuMismatch || net.multiNodeFail || net.rdmaFault;
         const out = lines.map((text) => ({ text, color: bad ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal }));
-        if (net.down) {
+        if (net.down && net.ifaces.down === 'eth0') {
           out.push({ text: `[${this.getTimestamp()}] [ERROR] igb 0000:00:1f.6 eth0: NIC Link is Down`, color: TERMINAL_COLORS.error });
         }
+        if (net.down && net.ifaces.down === 'ib0') {
+          out.push({ text: `[${this.getTimestamp()}] [ERROR] igb 0000:00:1f.6 ib0: NIC Link is Down`, color: TERMINAL_COLORS.error });
+        }
         if (net.opticFault) {
-          out.push({ text: `[${this.getTimestamp()}] [ERROR] mlx5_core 0000:5e:00.0: Port module is unplugged`, color: TERMINAL_COLORS.error });
+          out.push({ text: `[${this.getTimestamp()}] [ERROR] mlx5_core 0000:5e:00.0: Port module is unplugged${net.ifaces.optic === 'ib0' ? ' (ib0)' : ''}`, color: TERMINAL_COLORS.error });
         }
         if (net.mtuMismatch) {
           out.push({ text: `[${this.getTimestamp()}] [WARN] MTU mismatch: eth0 mtu 1500, peer expects 9000 (jumbo frames)`, color: TERMINAL_COLORS.warning });
@@ -16438,8 +16629,42 @@
             target = args[i];
           }
         }
-        if (net.down || net.routeLost) {
+        // v24 (H17/H18)：ping 默认走 eth0——只有 eth0 的 down/断路由/光模块
+        // 故障才让 ping 不可达；注在 ib0 的故障不影响外网 ping。
+        const ethDown =
+          (net.down && net.ifaces.down === 'eth0') ||
+          (net.routeLost && net.ifaces.route === 'eth0') ||
+          (net.opticFault && net.ifaces.optic === 'eth0');
+        if (ethDown) {
           return [{ text: 'ping: connect: Network is unreachable', color: TERMINAL_COLORS.error }];
+        }
+        // v24 (H15)：ping BMC 管理地址（192.168.1.100）时按 BMC 状态走——BMC
+        // 挂了或 LAN 未配置（0.0.0.0）时 100% 丢包，响应慢时延迟约 3200ms。
+        // v23 里 ping BMC 永远通（约 8ms），与 ipmitool 的失败互相矛盾。
+        if (target === '192.168.1.100') {
+          const bmc = FaultEngine.bmcState(this.currentServer);
+          if (bmc.down || bmc.lanFault) {
+            const lines = [
+              `PING ${target} (${target}) 56(84) bytes of data.`,
+              '',
+              `--- ${target} ping statistics ---`,
+              `${count} packets transmitted, 0 received, 100% packet loss, time ${count * 1000 + 5}ms`,
+            ];
+            return lines.map((text) => ({ text, color: TERMINAL_COLORS.error }));
+          }
+          if (bmc.slow) {
+            const lines = [`PING ${target} (${target}) 56(84) bytes of data.`];
+            for (let i = 1; i <= count; i += 1) {
+              lines.push(`64 bytes from ${target}: icmp_seq=${i} ttl=64 time=3200.${(100 + i).toFixed(2)} ms`);
+            }
+            lines.push(
+              '',
+              `--- ${target} ping statistics ---`,
+              `${count} packets transmitted, ${count} received, 0% packet loss, time ${count * 3200 + 5}ms`,
+              'rtt min/avg/max/mdev = 3200.100/3200.400/3200.700/0.200 ms'
+            );
+            return lines.map((text) => ({ text, color: TERMINAL_COLORS.warning }));
+          }
         }
         // v17：多节点通信失败——对端节点 ping 不通，网关/外网仍可达（不能只凭 ping 判断）。
         const isPeerNode = target.startsWith('10.20.30.') && target !== '10.20.30.41' && target !== '10.20.30.1';
@@ -16447,16 +16672,19 @@
           const lines = [`PING ${target} (${target}) 56(84) bytes of data.`, '', `--- ${target} ping statistics ---`, `${count} packets transmitted, 0 received, 100% packet loss, time ${count * 1000 + 5}ms`];
           return lines.map((text) => ({ text, color: TERMINAL_COLORS.error }));
         }
-        const base = net.latency || 8.2;
+        // v24 (H18)：丢包/延迟只看 eth0 的故障值，注在 ib0 的不影响 eth0 的 ping。
+        const pingLoss = net.ifaces.loss === 'eth0' ? net.loss : 0;
+        const pingLatency = net.ifaces.latency === 'eth0' ? net.latency : 8.2;
+        const base = pingLatency || 8.2;
         const lines = [`PING ${target} (${target}) 56(84) bytes of data.`];
         let received = 0;
         for (let i = 1; i <= count; i += 1) {
-          const lost = net.loss > 0 && i % Math.max(2, Math.round(100 / net.loss)) === 0;
+          const lost = pingLoss > 0 && i % Math.max(2, Math.round(100 / pingLoss)) === 0;
           if (lost) {
             continue;
           }
           received += 1;
-          const jitter = net.latency > 50 ? (Math.random() * 40 - 20) : (Math.random() * 0.3 - 0.15);
+          const jitter = pingLatency > 50 ? (Math.random() * 40 - 20) : (Math.random() * 0.3 - 0.15);
           lines.push(`64 bytes from ${target}: icmp_seq=${i} ttl=117 time=${(base + jitter).toFixed(2)} ms`);
         }
         const lossPct = Math.round(((count - received) / count) * 100);
@@ -16473,19 +16701,23 @@
         if (iface !== 'eth0' && iface !== 'ib0') {
           return [{ text: `Cannot get driver information: No such device`, color: TERMINAL_COLORS.error }];
         }
+        // v24 (H18)：eth0/ib0 各自只看自己的故障。
+        const ethLinkDown = (net.down && net.ifaces.down === 'eth0') || (net.opticFault && net.ifaces.optic === 'eth0');
+        const ibLinkDown = (net.ibDown && net.ifaces.ibDown === 'ib0') || (net.down && net.ifaces.down === 'ib0') || (net.opticFault && net.ifaces.optic === 'ib0') || net.cxFault;
         if (iface === 'ib0') {
           if (args.includes('-S')) {
+            const ibCrcErrors = net.ifaces.crc === 'ib0' ? net.crcErrors : 0;
             const lines = [
               'NIC statistics:',
-              `     rx_packets: ${net.ibDown ? 0 : 612340}`,
-              `     tx_packets: ${net.ibDown ? 0 : 590123}`,
-              `     rx_crc_errors: ${net.crcErrors}`,
-              `     rx_errors: ${net.crcErrors}`,
+              `     rx_packets: ${ibLinkDown ? 0 : 612340}`,
+              `     tx_packets: ${ibLinkDown ? 0 : 590123}`,
+              `     rx_crc_errors: ${ibCrcErrors}`,
+              `     rx_errors: ${ibCrcErrors}`,
               `     tx_errors: 0`,
               `     rx_pause_frames: ${net.roceCongested ? 48213 : 12}`,
               `     tx_pause_frames: ${net.roceCongested ? 39120 : 8}`,
             ];
-            return lines.map((text) => ({ text, color: net.crcErrors > 0 || net.roceCongested ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal }));
+            return lines.map((text) => ({ text, color: ibCrcErrors > 0 || net.roceCongested ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal }));
           }
           if (args.includes('-i')) {
             return this.mkLines(
@@ -16504,29 +16736,33 @@
             [
               'Settings for ib0:',
               '        Supported ports: [ IB ]',
-              `        Speed: ${net.ibDown ? 'Unknown!' : '200000Mb/s'}`,
+              `        Speed: ${ibLinkDown ? 'Unknown!' : '200000Mb/s'}`,
               '        Duplex: Full',
-              `        Link detected: ${net.ibDown ? 'no' : 'yes'}`,
+              `        Link detected: ${ibLinkDown ? 'no' : 'yes'}`,
             ].join('\n'),
-            net.ibDown ? TERMINAL_COLORS.error : TERMINAL_COLORS.normal
+            ibLinkDown ? TERMINAL_COLORS.error : TERMINAL_COLORS.normal
           );
         }
         if (args.includes('-S')) {
+          const ethRxErrors = net.ifaces.rx === 'eth0' ? net.rxErrors : 0;
+          const ethTxErrors = net.ifaces.tx === 'eth0' ? net.txErrors : 0;
+          const ethCrcErrors = net.ifaces.crc === 'eth0' ? net.crcErrors : 0;
+          const ethLoss = net.ifaces.loss === 'eth0' ? net.loss : 0;
           const lines = [
             'NIC statistics:',
-            `     rx_packets: ${net.down ? 0 : 812340}`,
-            `     tx_packets: ${net.down ? 0 : 790123}`,
-            `     rx_bytes: ${net.down ? 0 : 482103948}`,
-            `     tx_bytes: ${net.down ? 0 : 391204822}`,
-            `     rx_errors: ${net.rxErrors}`,
-            `     tx_errors: ${net.txErrors}`,
-            `     rx_crc_errors: ${net.crcErrors}`,
-            `     rx_dropped: ${net.loss > 0 ? 2841 : 0}`,
+            `     rx_packets: ${ethLinkDown ? 0 : 812340}`,
+            `     tx_packets: ${ethLinkDown ? 0 : 790123}`,
+            `     rx_bytes: ${ethLinkDown ? 0 : 482103948}`,
+            `     tx_bytes: ${ethLinkDown ? 0 : 391204822}`,
+            `     rx_errors: ${ethRxErrors}`,
+            `     tx_errors: ${ethTxErrors}`,
+            `     rx_crc_errors: ${ethCrcErrors}`,
+            `     rx_dropped: ${ethLoss > 0 ? 2841 : 0}`,
             `     rx_pause_frames: ${net.roceCongested ? 48213 : 12}`,
             '     tx_dropped: 0',
-            `     rx_missed_errors: ${net.rxErrors}`,
+            `     rx_missed_errors: ${ethRxErrors}`,
           ];
-          return lines.map((text) => ({ text, color: net.rxErrors > 0 ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal }));
+          return lines.map((text) => ({ text, color: ethRxErrors > 0 ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal }));
         }
         if (args.includes('-i')) {
           return this.mkLines(
@@ -16544,7 +16780,7 @@
             ].join('\n')
           );
         }
-        if (net.down || net.opticFault) {
+        if (ethLinkDown) {
           return this.mkLines(
             [
               'Settings for eth0:',
@@ -16557,16 +16793,17 @@
             TERMINAL_COLORS.error
           );
         }
+        const ethSpeedDowngrade = net.speedDowngrade && net.ifaces.speed === 'eth0';
         return this.mkLines(
           [
             'Settings for eth0:',
             '        Supported ports: [ FIBRE ]',
             '        Supported link modes:   1000baseT/Full',
-            `        Speed: ${net.speedDowngrade ? '1000Mb/s' : '100000Mb/s'}`,
+            `        Speed: ${ethSpeedDowngrade ? '1000Mb/s' : '100000Mb/s'}`,
             '        Duplex: Full',
             '        Link detected: yes',
           ].join('\n'),
-          net.speedDowngrade ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal
+          ethSpeedDowngrade ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal
         );
       },
 
@@ -16586,11 +16823,17 @@
       linesMtr(args) {
         const net = FaultEngine.netState(this.currentServer);
         const target = args.find((a) => !a.startsWith('-')) || '8.8.8.8';
-        if (net.down || net.routeLost) {
+        // v24 (H17/H18)：mtr 走 eth0——只有 eth0 的 down/断路由/光模块故障才
+        // 让 mtr 失败；注在 ib0 的不影响。
+        const ethDown =
+          (net.down && net.ifaces.down === 'eth0') ||
+          (net.routeLost && net.ifaces.route === 'eth0') ||
+          (net.opticFault && net.ifaces.optic === 'eth0');
+        if (ethDown) {
           return [{ text: 'mtr: Failed to resolve host: Name or service not known', color: TERMINAL_COLORS.error }];
         }
-        const lastAvg = net.latency || 8.3;
-        const lastLoss = net.loss || 0;
+        const lastAvg = net.ifaces.latency === 'eth0' ? net.latency || 8.3 : 8.3;
+        const lastLoss = net.ifaces.loss === 'eth0' ? net.loss || 0 : 0;
         const lines = [
           `Start: ${new Date().toISOString().slice(0, 19)}+0800`,
           'HOST: host                      Loss%   Snt   Last   Avg  Best  Wrst StDev',
@@ -16679,6 +16922,10 @@
           { name: 'PSU1 Out Volt', value: power.psuOutputVolt ? '10.800' : '12.000', unit: 'Volts', state: power.psuOutputVolt ? 'nc' : 'ok', lcr: '11.400', ucr: '12.600' },
           { name: 'PSU1 Out Power', value: power.psuPowerAbn ? '2400.000' : '1600.000', unit: 'Watts', state: power.psuPowerAbn ? 'nc' : 'ok', lcr: '-', ucr: '2000.000' },
           { name: 'PSU1 Temp', value: power.psuOvertemp ? '78.000' : '41.000', unit: 'degrees C', state: power.psuOvertemp ? 'cr' : 'ok', lcr: '-', ucr: '65.000' },
+          // v24 (H19)：CDU 流量/温度行——CDU 故障（流量 0）或冷却液不足
+          //（流量 2.1）时 ipmitool sensor list / sdr elist 终于看得到。
+          { name: 'CDU Flow', value: power.coolantFlow.toFixed(3), unit: 'L/min', state: power.cduFault || power.coolantFlow < 5 ? 'cr' : power.coolantFlow < 8 ? 'nc' : 'ok', lcr: '8.000', ucr: '-' },
+          { name: 'CDU Temp', value: power.coolantTemp.toFixed(3), unit: 'degrees C', state: power.coolantTemp >= 30 ? 'nc' : 'ok', lcr: '-', ucr: '30.000' },
           { name: 'MEM ECC CE', value: String(mem.ceTotal), unit: 'count', state: mem.ceTotal > 0 ? 'nc' : 'ok', lcr: '-', ucr: '-' },
           { name: 'MEM ECC UE', value: String(mem.ueTotal), unit: 'count', state: mem.ueTotal > 0 ? 'cr' : 'ok', lcr: '-', ucr: '-' },
         ];
@@ -16856,7 +17103,7 @@
         // 提示，数据可能不是最新。Linux 侧命令（dmesg / sensors）不受影响。
         const bmc = FaultEngine.bmcState(server);
         if (bmc.down) {
-          return err('ipmitool: BMC 通信失败：无法连接 BMC（connection timeout，模拟故障）。请用 Linux 侧命令（dmesg / sensors / ping BMC）交叉验证，或先修复 BMC 故障。');
+          return err('ipmitool: BMC communication failed: cannot connect to BMC (connection timeout, simulated fault). Cross-check with Linux-side commands (dmesg / sensors / ping BMC), or repair the BMC fault first.');
         }
         const headLines = [
           { text: `# Data updated at ${this.getTimestamp()} (simulated sample, BMC side)`, color: TERMINAL_COLORS.normal },
@@ -17556,26 +17803,36 @@
       printTop() {
         const hostname = this.getHostname();
         const thermal = this.hasFault('temperature') || this.hasFault('fan');
+        // v24 (H8)：top 的总量从 memoryStats 派生，与 free / meminfo 同源，不再
+        // 写死 812340 free；OOM 时显示失控进程 pid 4242（与 free 的 Killed
+        // process 4242 同一进程，RSS 约 1000GiB）。
+        const oom = this.hasFault('oom');
+        const memStats = FaultEngine.memoryStats(this.currentServer, oom);
+        const mib = (gib) => (gib * 1024).toFixed(1);
         const cpuLine = thermal
           ? 'Cpu(s): 99.9%us,  0.1%sy,  0.0%ni,  0.0%id,  0.0%wa'
           : 'Cpu(s): 15.2%us,  2.1%sy,  0.0%ni, 82.0%id,  0.7%wa';
 
+        const topLines = [
+          `top - ${this.getTimestamp().slice(11)} up 12 days,  4:21,  0 users,  load average: 1.08, 0.92, 0.74`,
+          'Tasks: 184 total,   1 running, 183 sleeping,   0 stopped,   0 zombie',
+          cpuLine,
+          `MiB Mem : ${mib(memStats.totalGiB)} total,  ${mib(memStats.freeGiB)} free,  ${mib(memStats.usedGiB)} used,   ${mib(memStats.buffCacheGiB)} buff/cache`,
+          `MiB Swap:    8192.0 total,     8192.0 free,       0.0 used.  ${mib(memStats.availGiB)} avail Mem`,
+          '',
+          '    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND',
+          '      1 root      20   0  168.2m  12.4m   9.1m S   0.0   0.1   0:04.23 systemd',
+          '    842 root      20   0   24.6g   8.2g   1.2g S   3.4   0.8  42:11.08 dockerd',
+          '   1042 root      20   0   12.8g   2.1g   1.2g S  12.3   0.2  12:44.10 python3',
+          '   1820 root      20   0   92.4g  64.8g   3.4g S   1.7   6.3 188:04.51 nvidia-smi',
+          '   2048 root      20   0   88.1g  61.2g   2.8g S   0.1   6.0  72:30.14 training-worker',
+          '   3201 root      20   0  221.4m  24.8m  12.2m S   0.0   0.1   0:08.33 sshd',
+        ];
+        if (oom) {
+          topLines.push('   4242 root      20   0 1024.0g 1000.0g   1.2g R  98.0  97.7  12:04.10 python3');
+        }
         this.printToTerminal(
-          [
-            `top - ${this.getTimestamp().slice(11)} up 12 days,  4:21,  0 users,  load average: 1.08, 0.92, 0.74`,
-            'Tasks: 184 total,   1 running, 183 sleeping,   0 stopped,   0 zombie',
-            cpuLine,
-            'MiB Mem : 1024000.0 total,  812340.0 free,  188420.0 used,   23240.0 buff/cache',
-            `MiB Swap:    8192.0 total,     8192.0 free,       0.0 used.  800120.0 avail Mem`,
-            '',
-            '    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND',
-            '      1 root      20   0  168.2m  12.4m   9.1m S   0.0   0.1   0:04.23 systemd',
-            '    842 root      20   0   24.6g   8.2g   1.2g S   3.4   0.8  42:11.08 dockerd',
-            '   1042 root      20   0   12.8g   2.1g   1.2g S  12.3   0.2  12:44.10 python3',
-            '   1820 root      20   0   92.4g  64.8g   3.4g S   1.7   6.3 188:04.51 nvidia-smi',
-            '   2048 root      20   0   88.1g  61.2g   2.8g S   0.1   6.0  72:30.14 training-worker',
-            '   3201 root      20   0  221.4m  24.8m  12.2m S   0.0   0.1   0:08.33 sshd',
-          ].join('\n'),
+          topLines.join('\n'),
           thermal ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal
         );
 
@@ -17817,15 +18074,21 @@
 
       printLspciTv() {
         const pcie = FaultEngine.pcieState(this.currentServer);
+        const gpu = FaultEngine.gpuState(this.currentServer);
+        // v24 (H3)：与 printLspci / printLspciVv 用同一个 notEnumerated 判断——
+        // 掉卡 / 未识别时 -tv 也不应再列出 GA100。
+        const notEnumerated = pcie.unrecognized || gpu.dropped || gpu.unrecognized;
         this.printToTerminal(
           [
             '-[0000:00]-+-00.0  Intel Corporation Device 1234',
             '           +-01.0-[01]--',
             '           +-02.0-[02]--',
-            `           +-1e.0-[3b]--+-00.0  NVIDIA Corporation GA100${pcie.unrecognized ? ' (not enumerated)' : ''}`,
+            notEnumerated
+              ? '           +-1e.0-[3b]-- (device not enumerated)'
+              : '           +-1e.0-[3b]--+-00.0  NVIDIA Corporation GA100',
             '           \-5e.0  Mellanox Technologies MT2910 ConnectX-7',
           ].join('\n'),
-          TERMINAL_COLORS.normal
+          notEnumerated ? TERMINAL_COLORS.warning : TERMINAL_COLORS.normal
         );
       },
 

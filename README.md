@@ -1,3 +1,45 @@
+# GPU 智算中心 3D 动环监控 · v24（审计 HIGH 全修）
+
+在 v23（终端全英文）基础上，只修 2026-12-11 全模拟器逻辑矛盾审计里的
+22 条 HIGH 问题（H1–H22）。v23 全部功能保留；MEDIUM（31 条）与 LOW
+（10 条）未动，等 chen 决定。审计全文见 workspace/simulator-v23-logic-audit.md。
+
+## v24 改了什么
+
+- GPU 未识别全家桶（H1–H4）：`gpuState.unrecognized` 并入 `pcie.unrecognized`，
+  `nvidia-smi`（基础 + 全部子命令）、DCGM、`lspci`（含 -tv）、面板 GPU 状态行
+  同读这一个判断；`nvidia-smi` 的未识别检查移到子命令分发之前；面板 GPU 状
+  态增加“未识别”分支。
+- obs 门控三处漏（H5/H21/H22）：SEL 回退、`dmesg`/`journalctl` 回退只给“没有
+  任何引擎记录也没有注入事件”的旧版直接注入用；面板故障日志过 `obsText` 门控
+  （none 不写、clue 写线索）；`sel: false` 的故障不再凭空出现 Xid 79 SEL 事件。
+- 磁盘/内存（H6–H14）：掉盘时 `lsblk`/`df`/`mount`/`smartctl`/`nvme`/`iostat`
+  按掉线设备去掉对应行；单个 UE 不再让 `free` 报近耗尽（只涨 1GiB）；OOM 时
+  `ps`/`top` 出现失控进程 pid 4242（RSS 约 1000GiB），`top` 总量从 `memoryStats`
+  派生；`df` 加 `logGrowth` 分支（3.3T/94%，与 `du` 一致）；`capErr` 进 `df`
+  和 `smartctl`（1.8T）；NVMe 控制器挂掉时 `nvme list` 报错、`smart-log` 的
+  `num_err_log_entries` 为 128、`iostat` 的 nvme0n1 行归零；面板磁盘行覆盖
+  15 种磁盘状态、内存行覆盖 13 种内存状态并给具体标签；`mem-mce`/`mem-ctrl`
+  按控制器级处理，验证时 location 不是 DIMM 槽位跳过容量检查。
+- 网络/BMC/散热（H15–H20）：`ping` BMC 管理地址按 `bmcState` 失败/超时/显示
+  约 3200ms；`rdmaFault` 时 IB 工具报端口 ACTIVE 另加 QP 错误警告；`opticFault`
+  时 `ping`/`mtr` 失败且 `ip -s link` 计数器清零；网络故障位置（eth0/ib0）带进
+  `netState.ifaces`，`ip`/`ping`/`mtr`/`ethtool`/`ibstat` 只对注入的接口应用
+  标志；CDU 故障时 `coolantFlow` 置 0、温度 32°C，`sensorRows` 加 CDU 行，3D
+  CDU 屏按液冷状态显示 PUMP FAULT / LOW FLOW；`liquidInsufficient` 映射成
+  流量 2.1 L/min。
+- 顺带：`resolveIpmi` 里 bmc.down 的报错改成英文（v23“终端全英文”要求的漏网，
+  其余 BMC 报错已是英文）。
+- 补丁（v20 公开链接实测两个小缺陷，也并进 v24）：生成报告关单后，维修工单
+  状态栏与故障时间线同步刷新为“已闭环”（之前停在“待验收”）；报告先关单再
+  生成文本，[处理结果] 写明工单编号与闭环状态，[故障根因分析] 按模式区分
+  “故障诊断结果”（引擎注入）与“盲测诊断结果”（盲测）；报告里的验证分因此
+  是最终分 100/100。面板上已关闭工单的文案统一为“已闭环”。
+- 没改的地方：MEDIUM/LOW、评分逻辑、故障库、Tab 补齐、复盘内容（v24 的行为
+  变化见 workspace/simulator-v24-observable-changes.md，供 v25 组装复盘时核对）。
+- 验证：Node 桩断言（每条 HIGH 至少一条行为级断言）+ 终端英文回归断言 +
+  v21/v22/v23 断言回归；模块 JS 语法通过；本地 HTTP 200。
+
 # GPU 智算中心 3D 动环监控 · v23（终端全英文）
 
 在 v22（评分记录不丢 + 报告逐单闭环）基础上，只改终端输出的语言。
