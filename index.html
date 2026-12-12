@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>GPU 智算中心 3D 动环监控 · v26</title>
+  <title>GPU 智算中心 3D 动环监控 · v28</title>
 
   <style>
     :root {
@@ -19006,8 +19006,8 @@ const SCENARIO_REVIEWS = {
         cables: cableNames.length,
       };
 
-      // Z-up -> Y-up，并统一到现有场景的机柜高度。
-      source.rotation.x = Math.PI / 2;
+      // v28 黑色机柜 GLB 已是标准 glTF Y-up（高 4.2m、前面板朝 +Z），
+      // 不再做旧模型的 Z-up -> Y-up 旋转，否则整柜躺倒。
       source.updateMatrixWorld(true);
 
       const initialBox = new THREE.Box3().setFromObject(source);
@@ -19031,25 +19031,17 @@ const SCENARIO_REVIEWS = {
 
       const serverComponentForName = (name) => {
         const lower = name.toLowerCase();
-        if (lower.includes('cover')) return 'cover';
-        if (lower.includes('gpu')) return 'gpu';
-        if (lower.includes('fan')) return 'fan';
-        if (lower.includes('hdd')) return 'hdd';
-        if (lower.includes('psu')) return 'psu';
-        if (lower.includes('cable')) return 'cable';
-        if (lower.includes('front')) return 'front';
-        if (lower.includes('led')) return 'led';
-        if (lower.includes('server')) return 'body';
+        // v28：服务器主体是 SERVER_0x 单网格，状态灯是独立子节点。
+        if (lower.includes('status_led') || lower.endsWith('_led')) return 'led';
+        if (/^server_\d+(_\d+)?$/.test(lower)) return 'body';
         return 'other';
       };
 
       const staticCategoryForName = (name) => {
         const lower = name.toLowerCase();
-        if (lower.includes('part_top') || lower.includes('top_beam')) return 'top';
-        if (lower.includes('side_left')) return 'sideLeft';
-        if (lower.includes('side_right')) return 'sideRight';
-        if (lower.includes('cdu') || lower.includes('water_pipe')) return 'cdu';
-        if (lower.includes('cable_rail')) return 'cableRail';
+        if (lower.includes('top_')) return 'top';
+        if (lower.includes('cdu') || lower.includes('coolant')) return 'cdu';
+        if (lower.includes('cable') || lower.includes('pdu') || lower.includes('grounding')) return 'cableRail';
         return 'frame';
       };
 
@@ -19058,18 +19050,21 @@ const SCENARIO_REVIEWS = {
           return;
         }
 
+        // v28：服务器网格本身就叫 SERVER_0x，LED 是其子节点，
+        // 分组匹配必须包含节点自身，不能只找祖先。
         let serverGroup = null;
-        let ancestor = node.parent;
-        while (ancestor && ancestor !== source) {
-          if (/^server_\d+$/i.test(ancestor.name || '')) {
-            serverGroup = ancestor;
+        let cursor = node;
+        while (cursor && cursor !== source) {
+          if (/^server_\d+$/i.test(cursor.name || '')) {
+            serverGroup = cursor;
             break;
           }
-          ancestor = ancestor.parent;
+          cursor = cursor.parent;
         }
 
         const matrix = new THREE.Matrix4().multiplyMatrices(offsetMatrix, node.matrixWorld);
-        const geometry = prepareRackPartGeometry(node, matrix);
+        const part = prepareRackPartGeometry(node, matrix);
+        const geometry = part.geometry;
         const lowerName = (node.name || '').toLowerCase();
 
         if (serverGroup) {
@@ -19086,30 +19081,34 @@ const SCENARIO_REVIEWS = {
           }
 
           const group = serverGroups.get(groupName);
-          group.parts.push(geometry);
+          group.parts.push(part);
 
           const componentKey = serverComponentForName(node.name || '');
           if (!group.componentParts[componentKey]) {
             group.componentParts[componentKey] = [];
           }
-          group.componentParts[componentKey].push(geometry.clone());
+          group.componentParts[componentKey].push({
+            geometry: geometry.clone(),
+            materials: part.materials,
+          });
 
-          if (/^part_server_srv\d+$/i.test(node.name || '')) {
+          if (/^server_\d+(_\d+)?$/i.test(node.name || '')) {
             geometry.computeBoundingBox();
             group.bodyBox = geometry.boundingBox.clone();
           }
         } else if (lowerName.includes('door')) {
-          if (lowerName.includes('door_back')) {
-            backDoorParts.push(geometry);
+          // v28 命名 DOOR_FRONT_* / DOOR_REAR_*（兼容旧 door_back）。
+          if (lowerName.includes('door_rear') || lowerName.includes('door_back')) {
+            backDoorParts.push(part);
           } else {
-            frontDoorParts.push(geometry);
+            frontDoorParts.push(part);
           }
         } else {
           const category = staticCategoryForName(lowerName);
           if (!staticGroups.has(category)) {
             staticGroups.set(category, []);
           }
-          staticGroups.get(category).push(geometry);
+          staticGroups.get(category).push(part);
         }
       });
 
@@ -19129,6 +19128,7 @@ const SCENARIO_REVIEWS = {
           label: staticCategoryLabels[key] || key,
           geometry: merged.geometry,
           center: merged.center,
+          materials: merged.materials,
         };
       });
 
@@ -19147,6 +19147,7 @@ const SCENARIO_REVIEWS = {
               key,
               geometry: component.geometry,
               center: component.center,
+              materials: component.materials,
             };
           }
           const bodyBox = group.bodyBox || merged.geometry.boundingBox;
@@ -19159,6 +19160,7 @@ const SCENARIO_REVIEWS = {
             index: group.index,
             geometry: merged.geometry,
             center: merged.center,
+            materials: merged.materials,
             components,
             bodySize,
             bodyOffset,
@@ -19169,16 +19171,6 @@ const SCENARIO_REVIEWS = {
             ),
           };
         });
-
-      const material = new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        vertexColors: true,
-        map: createBrushedTexture(),
-        metalness: 0.55,
-        roughness: 0.48,
-        envMapIntensity: 0.75,
-        side: THREE.DoubleSide,
-      });
 
       console.log(
         `[GLB] 合批结果：static=${staticCategories.length}, frontDoor=1, backDoor=1, servers=${serverSlots.length}，尺寸缩放=${scale.toFixed(3)}`
@@ -19191,11 +19183,10 @@ const SCENARIO_REVIEWS = {
         }
       });
 
+      // v28：保留 GLB 原始 PBR 材质（含网孔门 Alpha Mask、每台独立
+      // 状态 LED 材质），不再走旧顶点色去饱和单材质合批。
       return {
         staticCategories,
-        staticMaterial: material.clone(),
-        doorMaterial: material.clone(),
-        serverMaterial: material,
         frontDoor,
         backDoor,
         serverSlots,
@@ -19208,50 +19199,25 @@ const SCENARIO_REVIEWS = {
         ? mesh.geometry.toNonIndexed()
         : mesh.geometry.clone();
 
-      // v2 贴图升级：保留 UV（贴图坐标），否则任何贴图都会被丢掉。
-      // 原版这里只留 position/normal，所以 GLB 里就算有贴图也显示不出来。
+      // 保留 UV：网孔门 Alpha Mask 纹理靠 UV 定位圆孔。
       for (const attributeName of Object.keys(geometry.attributes)) {
         if (attributeName !== 'position' && attributeName !== 'normal' && attributeName !== 'uv') {
           geometry.deleteAttribute(attributeName);
         }
       }
-      geometry.clearGroups();
+      // 保留 groups：多材质网格靠 group.materialIndex 对应材质数组。
       geometry.applyMatrix4(matrix);
-
       if (!geometry.getAttribute('normal')) {
         geometry.computeVertexNormals();
       }
-
-      const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-      const color = material?.color
-        ? material.color.clone()
-        : new THREE.Color(0x888888);
-      const hsl = { h: 0, s: 0, l: 0 };
-      color.getHSL(hsl);
-      // v3 零件细节升级：原版这里把饱和度砍掉 72% 再往灰蓝里混 36%，
-      // 金色 GPU、绿色 PCB、蓝色网口全被洗成白灰板，这就是截图里零件
-      // 全白的原因。只轻微去青色倾向，保留原材质颜色。
-      color.offsetHSL(0, -Math.min(0.25, hsl.s * 0.3), -0.02);
-      const luminance = color.r * 0.299 + color.g * 0.587 + color.b * 0.114;
-      color.lerp(
-        new THREE.Color(0.44 + luminance * 0.24, 0.47 + luminance * 0.24, 0.5 + luminance * 0.24),
-        0.12
-      );
-      if (material?.emissive && material.emissive.getHex() !== 0) {
-        color.lerp(new THREE.Color(0x2a333a), 0.15);
-      }
-
-      const count = geometry.getAttribute('position').count;
-      const colors = new Float32Array(count * 3);
-      for (let i = 0; i < count; i += 1) {
-        colors[i * 3] = color.r;
-        colors[i * 3 + 1] = color.g;
-        colors[i * 3 + 2] = color.b;
-      }
-      geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       geometry.computeBoundingBox();
 
-      return geometry;
+      const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material])
+        .map((material) => material || new THREE.MeshStandardMaterial({ color: 0x888888 }));
+      if (geometry.groups.length === 0) {
+        geometry.addGroup(0, geometry.getAttribute('position').count, 0);
+      }
+      return { geometry, materials };
     }
 
     function mergeRackParts(parts, centerGeometry) {
@@ -19259,24 +19225,37 @@ const SCENARIO_REVIEWS = {
         throw new Error('机柜 GLB 分类后存在空网格组。');
       }
 
-      const merged = mergeGeometries(parts, false);
-      for (const part of parts) {
-        part.dispose();
-      }
+      // 多材质合批：把各部件 group 的 materialIndex 重映射到去重后的
+      // 材质数组，mergeGeometries(useGroups=true) 保留分组。
+      const materialList = [];
+      const materialIndexByUuid = new Map();
+      const geometries = parts.map((part) => {
+        for (const group of part.geometry.groups) {
+          const material = part.materials[group.materialIndex] || part.materials[0];
+          if (!materialIndexByUuid.has(material.uuid)) {
+            materialIndexByUuid.set(material.uuid, materialList.length);
+            materialList.push(material);
+          }
+          group.materialIndex = materialIndexByUuid.get(material.uuid);
+        }
+        return part.geometry;
+      });
 
+      const merged = mergeGeometries(geometries, true);
+      for (const part of parts) {
+        part.geometry.dispose();
+      }
       if (!merged) {
         throw new Error('机柜几何合批失败。');
       }
 
       merged.computeBoundingBox();
       const center = merged.boundingBox.getCenter(new THREE.Vector3());
-
       if (centerGeometry) {
         merged.translate(-center.x, -center.y, -center.z);
       }
-
       merged.computeBoundingSphere();
-      return { geometry: merged, center };
+      return { geometry: merged, center, materials: materialList };
     }
 
     /* ============================================================
@@ -19307,19 +19286,19 @@ const SCENARIO_REVIEWS = {
           new THREE.CylinderGeometry(0.032, 0.032, 3.15, 8),
           material
         );
-        pipe.position.set(x, 1.9, -1.14);
+        pipe.position.set(x, 1.9, -1.52);
         manifold.add(pipe);
         for (let y = 0.55; y <= 3.1; y += 0.55) {
           const coupling = new THREE.Mesh(
             new THREE.CylinderGeometry(0.045, 0.045, 0.035, 8),
             steel
           );
-          coupling.position.set(x, y, -1.14);
+          coupling.position.set(x, y, -1.52);
           manifold.add(coupling);
         }
       }
       const topBar = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.05, 0.06), steel);
-      topBar.position.set(0, 3.48, -1.14);
+      topBar.position.set(0, 3.48, -1.52);
       manifold.add(topBar);
       // v5：供回水口加铭牌，不然蓝红两根管分不清哪根是供水
       for (const [x, line1, line2] of [[-0.48, '供水 18°C', 'SUPPLY'], [0.48, '回水 28°C', 'RETURN']]) {
@@ -19328,7 +19307,7 @@ const SCENARIO_REVIEWS = {
           new THREE.MeshStandardMaterial({ map: createTextPlateTexture(line1, line2), roughness: 0.5 })
         );
         plate.rotation.y = Math.PI;
-        plate.position.set(x, 3.62, -1.16);
+        plate.position.set(x, 3.62, -1.54);
         manifold.add(plate);
       }
       rackGroup.add(manifold);
@@ -19341,24 +19320,13 @@ const SCENARIO_REVIEWS = {
       const uRulerTex = createURulerTexture();
       const pduTex = createPduTexture();
       cduDynamic = createDynamicCduTexture();
-      const staticMaterial = rackModel.staticMaterial;
-      const doorMaterial = rackModel.doorMaterial;
-      const serverMaterialTemplate = rackModel.serverMaterial;
-
-      doorMaterial.map = createPerforatedTexture();
-      doorMaterial.transparent = true;
-      doorMaterial.opacity = 0.46;
-      doorMaterial.depthWrite = false;
-      doorMaterial.roughness = 0.48;
-      doorMaterial.metalness = 0.4;
-      doorMaterial.envMapIntensity = 0.28;
-      doorMaterial.color.setHex(0xd4d9dd);
-      doorMaterial.needsUpdate = true;
+      // v28：网孔门用 GLB 自带 Alpha Mask 材质（黑色密排圆孔），
+      // 不再叠加旧程序化冲孔贴图/半透明。
 
       for (const category of rackModel.staticCategories) {
         const instanced = new THREE.InstancedMesh(
           category.geometry,
-          staticMaterial,
+          category.materials,
           totalRacks
         );
         instanced.name = `AI_GIGAPOD_${category.key}_instanced`;
@@ -19432,7 +19400,7 @@ const SCENARIO_REVIEWS = {
             col,
           };
 
-          const frontDoor = new THREE.Mesh(rackModel.frontDoor.geometry, doorMaterial);
+          const frontDoor = new THREE.Mesh(rackModel.frontDoor.geometry, rackModel.frontDoor.materials);
           frontDoor.name = `${rackId}-front-door`;
           frontDoor.position.copy(rackModel.frontDoor.center);
           frontDoor.castShadow = false;
@@ -19442,7 +19410,7 @@ const SCENARIO_REVIEWS = {
           rackGroup.userData.door = frontDoor;
           rackGroup.userData.doorClosedZ = frontDoor.position.z;
 
-          const backDoor = new THREE.Mesh(rackModel.backDoor.geometry, doorMaterial);
+          const backDoor = new THREE.Mesh(rackModel.backDoor.geometry, rackModel.backDoor.materials);
           backDoor.name = `${rackId}-back-door`;
           backDoor.position.copy(rackModel.backDoor.center);
           backDoor.castShadow = false;
@@ -19455,10 +19423,9 @@ const SCENARIO_REVIEWS = {
           for (const slot of rackModel.serverSlots) {
             const serverIndex = slot.index;
             const serverId = `${rackId}-Server-${String(serverIndex + 1).padStart(2, '0')}`;
-            const serverMaterial = serverMaterialTemplate.clone();
-            serverMaterial.name = `${serverId}-material`;
-
-            const serverMesh = new THREE.Mesh(slot.geometry, serverMaterial);
+            // 每台克隆材质数组：故障/选中只改本机 LED 与外观，不污染模板。
+            const serverMaterials = slot.materials.map((material) => material.clone());
+            const serverMesh = new THREE.Mesh(slot.geometry, serverMaterials);
             serverMesh.name = serverId;
             serverMesh.position.copy(slot.center);
             serverMesh.castShadow = false;
@@ -19497,6 +19464,13 @@ const SCENARIO_REVIEWS = {
               bodyTopY: slot.bodyTopY,
               components: slot.components,
               labelAnchorY: slot.labelAnchorY,
+              appearanceMaterials: serverMaterials.map((material) => ({
+                material,
+                baseColor: material.color ? material.color.clone() : null,
+                baseEmissive: material.emissive ? material.emissive.clone() : null,
+                baseEmissiveIntensity: material.emissiveIntensity || 0,
+                isLed: /STATUS_LED/.test(material.name || ''),
+              })),
             };
 
             const selectionOutline = new THREE.LineSegments(
@@ -19542,7 +19516,7 @@ const SCENARIO_REVIEWS = {
             })
           );
           cduPlane.name = `${rackId}-cdu-screen`;
-          cduPlane.position.set(0.48, 3.62, 0.87);
+          cduPlane.position.set(0.48, 0.55, 1.43);
           rackGroup.add(cduPlane);
 
           // v5：U 位标尺（左前沿，01-42）+ PDU（右后沿，12 路 C13）
@@ -19551,27 +19525,27 @@ const SCENARIO_REVIEWS = {
             new THREE.MeshStandardMaterial({ map: uRulerTex, roughness: 0.6, metalness: 0.2 })
           );
           uRuler.name = `${rackId}-u-ruler`;
-          uRuler.position.set(-0.82, 2.1, 0.87);
+          uRuler.position.set(-0.82, 2.1, 1.43);
           rackGroup.add(uRuler);
           const pduBox = new THREE.Mesh(
             new THREE.BoxGeometry(0.1, 3.4, 0.07),
             new THREE.MeshStandardMaterial({ color: 0x1c2126, roughness: 0.5, metalness: 0.5 })
           );
-          pduBox.position.set(0.8, 2.0, -0.8);
+          pduBox.position.set(0.8, 2.0, -1.36);
           rackGroup.add(pduBox);
           const pduFace = new THREE.Mesh(
             new THREE.PlaneGeometry(0.09, 3.3),
             new THREE.MeshStandardMaterial({ map: pduTex, roughness: 0.5, metalness: 0.3 })
           );
           pduFace.rotation.y = Math.PI;
-          pduFace.position.set(0.8, 2.0, -0.845);
+          pduFace.position.set(0.8, 2.0, -1.405);
           rackGroup.add(pduFace);
 
           // v5：每机柜一颗状态灯，正常绿呼吸、机柜里有故障节点就红闪
           const ledMat = new THREE.MeshStandardMaterial({ color: 0x1a2a1a, emissive: 0x2aff8a, emissiveIntensity: 0.7, roughness: 0.4 });
           const rackLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.02), ledMat);
           rackLed.name = `${rackId}-status-led`;
-          rackLed.position.set(0.7, 3.95, 0.87);
+          rackLed.position.set(0.7, 3.95, 1.43);
           rackGroup.add(rackLed);
           rackStatusLeds.push({ material: ledMat, rackId, phase: rackNumber * 0.7 });
 
@@ -20255,43 +20229,49 @@ const SCENARIO_REVIEWS = {
     }
 
     function refreshServerAppearance(server) {
-      const material = server.material;
-      // v13：chassis identify——识别灯亮起，盖过关机/选中状态，超时后由 startIdentify 清除。
-      if (server.userData.identify) {
-        material.color.setHex(0x0b3d4a);
-        material.emissive.setHex(0x00e5ff);
-        material.emissiveIntensity = 1.0;
-        material.roughness = 0.4;
-        refreshServerLabel(server);
-        return;
-      }
-      if (server.userData.powerState === 'off') {
-        material.color.setHex(0x101010);
-        material.emissive.setHex(0x000000);
-        material.emissiveIntensity = 0;
-        refreshServerLabel(server);
-        return;
-      }
+      // v28：服务器是多材质网格，逐材质恢复基线再叠加状态；
+      // 独立状态 LED 材质单独变色（正常绿、故障红、识别青、关机灭）。
+      const entries = server.userData.appearanceMaterials || [];
       const isSelected = server === selectedServer;
       const isHovered = server === hoveredServer;
-
-      if (isSelected) {
-        material.color.setHex(0x8f3a33);
-        material.emissive.setHex(0x2a0806);
-        material.emissiveIntensity = 0.34;
-        material.roughness = 0.56;
-      } else if (isHovered) {
-        material.color.setHex(0x4b5a66);
-        material.emissive.setHex(0x0b1116);
-        material.emissiveIntensity = 0.14;
-        material.roughness = 0.56;
-      } else {
-        material.color.setHex(server.userData.baseColor);
-        material.emissive.setHex(COLORS.serverEmissive);
-        material.emissiveIntensity = 0.06;
-        material.roughness = 0.58;
+      const isFaulty = server.userData.status === 'faulty';
+      for (const entry of entries) {
+        const material = entry.material;
+        if (entry.baseColor) material.color.copy(entry.baseColor);
+        if (entry.baseEmissive) {
+          material.emissive.copy(entry.baseEmissive);
+          material.emissiveIntensity = entry.baseEmissiveIntensity;
+        }
+        if (server.userData.identify) {
+          if (entry.isLed) {
+            material.emissive.setHex(0x00e5ff);
+            material.emissiveIntensity = 2.2;
+          } else if (material.emissive) {
+            material.emissive.setHex(0x00e5ff);
+            material.emissiveIntensity = 0.18;
+          }
+        } else if (server.userData.powerState === 'off') {
+          if (entry.baseColor) material.color.copy(entry.baseColor).multiplyScalar(0.35);
+          if (material.emissive) {
+            material.emissive.setHex(0x000000);
+            material.emissiveIntensity = 0;
+          }
+        } else {
+          if (entry.isLed && isFaulty) {
+            material.emissive.setHex(0xff2020);
+            material.emissiveIntensity = 2.4;
+          }
+          if (!entry.isLed && material.emissive) {
+            if (isSelected) {
+              material.emissive.setHex(0x3a0f0a);
+              material.emissiveIntensity = 0.5;
+            } else if (isHovered) {
+              material.emissive.setHex(0x16222c);
+              material.emissiveIntensity = 0.35;
+            }
+          }
+        }
       }
-
       refreshServerLabel(server);
     }
 
@@ -20825,14 +20805,14 @@ const SCENARIO_REVIEWS = {
           });
           if (byKey.size === HIRES_PART_ORDER.length) {
             hiresTemplate = { scene: gltf.scene, byKey };
-            console.info('[v26 高模] Blender 服务器模型已加载，拆解将使用高模部件。');
+            console.info('[v27 高模] Blender 服务器模型已加载，拆解将使用高模部件。');
           } else {
-            console.warn('[v26 高模] GLB 缺少 faultKey 部件组，回退原拆解路径。', [...byKey.keys()]);
+            console.warn('[v27 高模] GLB 缺少 faultKey 部件组，回退原拆解路径。', [...byKey.keys()]);
           }
         },
         undefined,
         (error) => {
-          console.warn('[v26 高模] GLB 加载失败，回退原拆解路径。', error);
+          console.warn('[v27 高模] GLB 加载失败，回退原拆解路径。', error);
         }
       );
     }
@@ -20851,6 +20831,8 @@ const SCENARIO_REVIEWS = {
       const cloneMaterial = (material) => {
         if (!materialCache.has(material.uuid)) {
           const cloned = material.clone();
+          // v27：导风罩半透明材质保留 transparent，关 depthWrite 避免遮挡内部件
+          if (cloned.transparent) { cloned.depthWrite = false; cloned.side = THREE.DoubleSide; }
           materialCache.set(material.uuid, cloned);
           sessionMaterials.push(cloned);
         }
@@ -20875,6 +20857,9 @@ const SCENARIO_REVIEWS = {
             child.material = Array.isArray(child.material)
               ? child.material.map(cloneMaterial)
               : cloneMaterial(child.material);
+            // v27：半透明导风罩后绘、不投阴影，避免排序/遮挡问题
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            if (mats.some((m) => m && m.transparent)) { child.renderOrder = 10; child.castShadow = false; }
           }
           // 风扇叶轮独立命名 FAN_0x_ROTOR_PIVOT，原点在风扇中心；
           // Y-up 导出后风道轴为局部 Z 轴，旋转走 spinAxis='z'。
@@ -24820,12 +24805,21 @@ const SCENARIO_REVIEWS = {
             ? BLIND_FAULT_EMISSIVE
             : fault.emissive;
 
-        server.material.emissive.setRGB(
-          emissive.r * glow,
-          emissive.g * glow,
-          emissive.b * glow
-        );
-        server.material.emissiveIntensity = 1.25;
+        // v28 多材质：故障脉冲打在独立状态 LED 上，机身只带微光。
+        for (const entry of server.userData.appearanceMaterials || []) {
+          if (!entry.material.emissive) continue;
+          if (entry.isLed) {
+            entry.material.emissive.setRGB(emissive.r, emissive.g, emissive.b);
+            entry.material.emissiveIntensity = 0.8 + glow * 2.2;
+          } else {
+            entry.material.emissive.setRGB(
+              emissive.r * glow * 0.25,
+              emissive.g * glow * 0.25,
+              emissive.b * glow * 0.25
+            );
+            entry.material.emissiveIntensity = 0.6;
+          }
+        }
       }
     }
 
@@ -24968,7 +24962,7 @@ const SCENARIO_REVIEWS = {
       focusGroup.name = `${rack.userData.id}-focus-parts`;
 
       assemblyMode.focusParts = rackModel.staticCategories.map((category) => {
-        const material = rackModel.staticMaterial.clone();
+        const material = category.materials.map((entry) => entry.clone());
         const mesh = new THREE.Mesh(category.geometry, material);
         mesh.name = `${rack.userData.id}-focus-${category.key}`;
         mesh.castShadow = true;
