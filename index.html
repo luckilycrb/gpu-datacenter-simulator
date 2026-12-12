@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>GPU 智算中心 3D 动环监控 · v25</title>
+  <title>GPU 智算中心 3D 动环监控 · v26</title>
 
   <style>
     :root {
@@ -20580,13 +20580,16 @@ const SCENARIO_REVIEWS = {
 
     // v3：拉开拆解间距，截图里 GPU 03 和 HDD 04 的标签叠在一起就是间距太小
     const SERVER_PART_META = {
-      cover: { code: 'STRUCT 01', label: '机箱上盖', offset: new THREE.Vector3(0, 1.15, 0), labelDx: 0, labelDy: 0.42 },
+      cover: { code: 'STRUCT 01', label: '机箱上盖', offset: new THREE.Vector3(0.9, 1.15, 0), labelDx: 0, labelDy: 0.42 },
       gpu: { code: 'GPU 03', label: 'GPU 模块', offset: new THREE.Vector3(0, 0.5, 0.85), labelDx: 0.62, labelDy: 0.3 },
       fan: { code: 'FAN 02', label: '风扇模块', offset: new THREE.Vector3(0, 0.28, -1.05), labelDx: -0.62, labelDy: 0.3 },
       hdd: { code: 'HDD 04', label: '硬盘托架', offset: new THREE.Vector3(0, 0.1, -1.55), labelDx: 0.62, labelDy: 0.14 },
       psu: { code: 'POWER 05', label: '冗余电源', offset: new THREE.Vector3(-1.35, 0.08, 0), labelDx: -0.62, labelDy: 0.14 },
       cable: { code: 'CABLE 06', label: '线缆 / NVLink', offset: new THREE.Vector3(0.55, 0.12, -0.25) },
       front: { code: 'IO 07', label: '前面板', offset: new THREE.Vector3(0, 0.06, 1.15) },
+      // v26：高模拆解里 memory/nic 也是独立部件组，补爆炸偏移与标签位。
+      memory: { code: 'MEM 08', label: '内存 DIMM', offset: new THREE.Vector3(-0.95, 0.5, 0.55), labelDx: -0.62, labelDy: 0.3 },
+      nic: { code: 'NET 09', label: '网卡', offset: new THREE.Vector3(1.05, 0.38, -0.6), labelDx: 0.62, labelDy: 0.3 },
       body: { code: 'BASE 10', label: '主板 / 机身', offset: new THREE.Vector3(0, 0, 0) },
       led: { code: 'LED 11', label: '状态灯', offset: new THREE.Vector3(0, 0, 0) },
       other: { code: 'AUX 12', label: '其他组件', offset: new THREE.Vector3(0, 0.25, 0) },
@@ -20790,6 +20793,112 @@ const SCENARIO_REVIEWS = {
       isolationMaterialStates = [];
     }
 
+    /* ============================================================
+       v26：Blender 高模服务器（建模真实化第三批）
+       建模脚本由 GPT 编写（Blender bpy），本地 Blender 4.0.2 运行导出
+       assets/gpu-server-hires.glb：2U 通用 GPU 服务器，部件根节点命名
+       partId__faultKey。远景 320 节点仍用机柜 GLB 合批；只有选中服务器
+       进入拆解/工作台时才用高模部件组替代合批几何+程序化内部件。
+       GLB 为标准 glTF Y-up（实测包围盒 X 宽 0.44 / Y 高 0.088 /
+       Z 深 0.81，前面板朝 +Z，与现有爆炸偏移方向一致），集成时不做
+       手工旋转，不要走 prepareRackModel 合批流程。
+       加载失败/未就绪时回退原有拆解路径，保证不白屏。
+       ============================================================ */
+    const HIRES_MODEL_URL = 'assets/gpu-server-hires.glb';
+    const HIRES_PART_ORDER = ['body', 'cover', 'front', 'gpu', 'fan', 'hdd', 'psu', 'memory', 'nic', 'cable'];
+    let hiresTemplate = null; // { byKey: Map<faultKey, Object3D[]> }
+    let hiresLoadStarted = false;
+
+    function loadHiresTemplate() {
+      if (hiresLoadStarted) return;
+      hiresLoadStarted = true;
+      new GLTFLoader().load(
+        HIRES_MODEL_URL,
+        (gltf) => {
+          const byKey = new Map();
+          gltf.scene.traverse((node) => {
+            const match = /__([a-z]+)$/.exec(node.name || '');
+            if (match && HIRES_PART_ORDER.includes(match[1])) {
+              if (!byKey.has(match[1])) byKey.set(match[1], []);
+              byKey.get(match[1]).push(node);
+            }
+          });
+          if (byKey.size === HIRES_PART_ORDER.length) {
+            hiresTemplate = { scene: gltf.scene, byKey };
+            console.info('[v26 高模] Blender 服务器模型已加载，拆解将使用高模部件。');
+          } else {
+            console.warn('[v26 高模] GLB 缺少 faultKey 部件组，回退原拆解路径。', [...byKey.keys()]);
+          }
+        },
+        undefined,
+        (error) => {
+          console.warn('[v26 高模] GLB 加载失败，回退原拆解路径。', error);
+        }
+      );
+    }
+    loadHiresTemplate();
+
+    // 用高模模板克隆出 10 组部件。返回 { parts, materials } 或 null（回退）。
+    // parts 条目与原路径同形：{ key, mesh(Group), base, target, size }。
+    // 几何与模板共享（不 dispose）；材质按会话克隆（工作台淡化不污染模板），
+    // 克隆材质在 cleanupServerExplode 时统一释放。
+    function buildHiresParts(server) {
+      if (!hiresTemplate) return null;
+      const bodySize = server.userData.bodySize || new THREE.Vector3(1.1, 0.38, 1.8);
+      const scale = (bodySize.x || 1.1) / 0.44; // 高模宽 0.44m，缩放到节点宽度
+      const materialCache = new Map();
+      const sessionMaterials = [];
+      const cloneMaterial = (material) => {
+        if (!materialCache.has(material.uuid)) {
+          const cloned = material.clone();
+          materialCache.set(material.uuid, cloned);
+          sessionMaterials.push(cloned);
+        }
+        return materialCache.get(material.uuid);
+      };
+      const parts = [];
+      for (const key of HIRES_PART_ORDER) {
+        const roots = hiresTemplate.byKey.get(key) || [];
+        if (roots.length === 0) return null;
+        const inner = new THREE.Group();
+        inner.scale.setScalar(scale);
+        for (const root of roots) {
+          inner.add(root.clone(true));
+        }
+        const mesh = new THREE.Group();
+        mesh.name = `${server.userData.id}-${key}-hires`;
+        mesh.add(inner);
+        mesh.traverse((child) => {
+          if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+            child.material = Array.isArray(child.material)
+              ? child.material.map(cloneMaterial)
+              : cloneMaterial(child.material);
+          }
+          // 风扇叶轮独立命名 FAN_0x_ROTOR_PIVOT，原点在风扇中心；
+          // Y-up 导出后风道轴为局部 Z 轴，旋转走 spinAxis='z'。
+          if (/^FAN_\d+_ROTOR_PIVOT$/.test(child.name || '')) {
+            child.userData.serverId = server.userData.id;
+            child.userData.spinAxis = 'z';
+            spinningHubs.push(child);
+          }
+        });
+        mesh.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(mesh);
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        // 几何居中到组原点，组位置 = 装配位置，拆解时整组平移到 target。
+        inner.position.copy(center).negate();
+        mesh.position.copy(center);
+        const meta = SERVER_PART_META[key] || SERVER_PART_META.other;
+        const base = center.clone();
+        const target = base.clone().add(meta.offset);
+        parts.push({ key, mesh, base, target, size });
+      }
+      return { parts, materials: sessionMaterials };
+    }
+
     function explodeServerInternals(server) {
       if (!server || !assemblyMode.focusActive || serverExplode.active) {
         return;
@@ -20831,6 +20940,8 @@ const SCENARIO_REVIEWS = {
 
       const parts = [];
       const labels = [];
+      // v26：高模模板就绪则用 Blender 部件组；否则 hires=null 走原路径。
+      const hires = buildHiresParts(server);
 
       // v3：给 4 个零件加顶面/正面细节贴板，贴板跟随零件一起拆解移动
       const addDetailPlate = (mesh, key) => {
@@ -20926,7 +21037,30 @@ const SCENARIO_REVIEWS = {
         }
       };
 
-      for (const [key, component] of Object.entries(components)) {
+      if (hires) {
+        for (const part of hires.parts) {
+          group.add(part.mesh);
+          parts.push(part);
+          const meta = SERVER_PART_META[part.key] || SERVER_PART_META.other;
+          if (part.key !== 'body' && part.key !== 'cable' && part.key !== 'front') {
+            const element = document.createElement('div');
+            element.className = 'server-part-label';
+            element.dataset.part = part.key;
+            element.innerHTML = `<span class="server-part-code">${meta.code}</span>${meta.label}`;
+            element.style.cursor = 'pointer';
+            element.title = '点击上工作台看细节';
+            element.addEventListener('click', (event) => {
+              event.stopPropagation();
+              enterBenchFocus(part.key);
+            });
+            const label = new CSS2DObject(element);
+            label.center.set(0.5, 1);
+            label.position.set(meta.labelDx || 0, (part.size.y / 2) + (meta.labelDy ?? 0.22), 0);
+            part.mesh.add(label);
+            labels.push({ element, label });
+          }
+        }
+      } else for (const [key, component] of Object.entries(components)) {
         const mesh = new THREE.Mesh(component.geometry, explodeMaterials[key] || explodeMaterials.other);
         mesh.name = `${server.userData.id}-${key}`;
         mesh.position.copy(component.center).sub(server.position);
@@ -20938,7 +21072,8 @@ const SCENARIO_REVIEWS = {
         const meta = SERVER_PART_META[key] || SERVER_PART_META.other;
         const base = mesh.position.clone();
         const target = base.clone().add(meta.offset);
-        parts.push({ key, mesh, base, target });
+        if (!component.geometry.boundingBox) component.geometry.computeBoundingBox();
+        parts.push({ key, mesh, base, target, size: component.geometry.boundingBox.getSize(new THREE.Vector3()) });
 
         if (key !== 'led' && key !== 'other' && key !== 'body' && key !== 'cable' && key !== 'front') {
           const element = document.createElement('div');
@@ -20966,9 +21101,7 @@ const SCENARIO_REVIEWS = {
       const BENCH_TOP_Y = -0.57;
       let lowestBottom = Infinity;
       for (const part of parts) {
-        const geo = part.mesh.geometry;
-        if (!geo.boundingBox) geo.computeBoundingBox();
-        const halfY = (geo.boundingBox.max.y - geo.boundingBox.min.y) / 2;
+        const halfY = (part.size ? part.size.y : 0) / 2;
         lowestBottom = Math.min(lowestBottom, part.target.y - halfY);
       }
       const restDelta = Number.isFinite(lowestBottom) ? BENCH_TOP_Y + 0.005 - lowestBottom : 0;
@@ -21025,9 +21158,7 @@ const SCENARIO_REVIEWS = {
       const contactShadowMats = [];
       for (const part of parts) {
         if (part.key === 'led' || part.key === 'other' || part.key === 'cable') continue;
-        const geo = part.mesh.geometry;
-        if (!geo.boundingBox) geo.computeBoundingBox();
-        const psize = geo.boundingBox.getSize(new THREE.Vector3());
+        const psize = part.size || new THREE.Vector3(0.5, 0.2, 0.5);
         const shadowMat = new THREE.MeshBasicMaterial({ map: contactShadowTex, transparent: true, opacity: 0, depthWrite: false });
         const shadow = new THREE.Mesh(new THREE.PlaneGeometry(psize.x * 1.35 + 0.18, psize.z * 1.35 + 0.18), shadowMat);
         shadow.rotation.x = -Math.PI / 2;
@@ -21109,6 +21240,8 @@ const SCENARIO_REVIEWS = {
       }
 
       // v4：两根彩色线缆（红=供电，黑=NVLink），带金色接头，不然线缆部件只有灰细管
+      // v26：高模自带 NVLink/线束，跳过程序化线缆与内部件。
+      if (!hires) {
       const cableCurve = (y0, y1) => new THREE.CatmullRomCurve3([
         new THREE.Vector3(-0.4, y0, 0.4),
         new THREE.Vector3(0, y1, 0),
@@ -21145,6 +21278,7 @@ const SCENARIO_REVIEWS = {
           nodeInternals.modules.gpu.visible = false;
         }
       }
+      }
 
       const hiddenServers = assemblyMode.servers.filter((node) => node !== server);
       for (const hiddenServer of hiddenServers) {
@@ -21162,6 +21296,8 @@ const SCENARIO_REVIEWS = {
         labels,
         material,
         materials: Object.values(explodeMaterials),
+        hires: Boolean(hires),
+        hiresMaterials: hires ? hires.materials : [],
         hiddenServers,
         savedCamera: serverExplode.savedCamera,
         savedTarget: serverExplode.savedTarget,
@@ -21220,6 +21356,11 @@ const SCENARIO_REVIEWS = {
       if (serverExplode.materials) {
         for (const m of serverExplode.materials) m.dispose();
       }
+      // v26：高模克隆材质是会话私有的，释放；几何与模板共享，只移除不 dispose。
+      if (serverExplode.hiresMaterials) {
+        for (const m of serverExplode.hiresMaterials) m.dispose();
+      }
+      spinningHubs.length = 0;
       serverExplode.material?.dispose();
       serverExplode.group?.parent?.remove(serverExplode.group);
       server.visible = true;
@@ -21429,10 +21570,13 @@ const SCENARIO_REVIEWS = {
     }
 
     function getNodePartObject(key) {
+      // v26：高模拆解时 memory/nic 也在 parts 里，优先取 parts。
+      const fromParts = serverExplode.parts.find((part) => part.key === key)?.mesh;
+      if (fromParts) return fromParts;
       if (key === 'memory' || key === 'nic') {
         return nodeInternals?.modules[key] || null;
       }
-      return serverExplode.parts.find((part) => part.key === key)?.mesh || null;
+      return null;
     }
 
     function renderNodePartsPanel(server) {
@@ -21687,15 +21831,21 @@ const SCENARIO_REVIEWS = {
 
       for (const part of serverExplode.parts) {
         if (part.key === row.key) continue;
-        const mat = part.mesh.material;
-        if (mat && !benchFocus.savedMaterials.some((saved) => saved.material === mat)) {
-          benchFocus.savedMaterials.push({
-            material: mat, opacity: mat.opacity, transparent: mat.transparent,
-          });
-          mat.transparent = true;
-          mat.opacity = 0.12;
-          mat.needsUpdate = true;
-        }
+        // v26：高模部件是多材质 Group，遍历子网格淡化并去重保存。
+        part.mesh.traverse((child) => {
+          if (!child.isMesh) return;
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          for (const mat of mats) {
+            if (mat && !benchFocus.savedMaterials.some((saved) => saved.material === mat)) {
+              benchFocus.savedMaterials.push({
+                material: mat, opacity: mat.opacity, transparent: mat.transparent,
+              });
+              mat.transparent = true;
+              mat.opacity = 0.12;
+              mat.needsUpdate = true;
+            }
+          }
+        });
       }
       for (const item of serverExplode.labels) {
         item.label.visible = item.element.dataset.part === row.key;
@@ -24597,7 +24747,20 @@ const SCENARIO_REVIEWS = {
         }
         fan.rotation.z += speed;
       }
-      for (const hub of spinningHubs) hub.rotation.y += 0.25;
+      for (const hub of spinningHubs) {
+        // v26：高模叶轮带 serverId，风扇停转故障时叶轮跟着停（与 spinningFans 同规则）。
+        let hubSpeed = 0.25;
+        if (hub.userData.serverId) {
+          const owner = serverNodes.find((s) => s.userData.id === hub.userData.serverId);
+          if (owner) {
+            const pw = FaultEngine.powerState(owner);
+            if (pw.fanZero.length > 0 || pw.fansDown.length > 0) hubSpeed = 0;
+            else if (pw.fanLow || pw.fanCtrlFault) hubSpeed = 0.07;
+            else if (pw.fanAbnormal) hubSpeed = 0.04;
+          }
+        }
+        hub.rotation[hub.userData.spinAxis || 'y'] += hubSpeed;
+      }
       // v7：拆解/装配模式下灯带太亮还挡视线，调暗到 0.25；平时恢复 1.6。
       // 每帧按模式开关，不用去找拆解退出的各个出口。
       const inExplode = (typeof serverExplode !== 'undefined' && serverExplode.active) || assemblyMode.active;
