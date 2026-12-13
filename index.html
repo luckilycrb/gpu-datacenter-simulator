@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>GPU 智算中心 3D 动环监控 · v29</title>
+  <title>GPU 智算中心 3D 动环监控 · v30</title>
 
   <style>
     :root {
@@ -18223,13 +18223,19 @@ const SCENARIO_REVIEWS = {
     }
 
     function createAvatar() {
-      // v11：虚拟形象改成海绵宝宝风格（程序生成的几何体造型，不是贴图/外部模型）。
-      // 黄色方块海绵身体 + 大眼睛 + 笑脸 + 白衬衫 + 棕裤子 + 红领带 + 黑皮鞋，
-      // 名牌「海绵宝宝 · AI 向导」。双脚落地站立，走路时摆臂摆腿。
+      // v30：向导换成 Blender 高模海绵宝宝（Gemini 脚本建模，
+      // assets/guide-spongebob.glb，17 部件/23,394 三角面），异步加载后
+      // 替换下面的 v11 程序化方块向导；GLB 加载失败/节点缺失时保留
+      // 程序化版兜底，不白屏。名牌「海绵宝宝 · AI 向导」与走路摆臂
+      // 摆腿行为不变（摆动改由 GLB 的 ARM_L/ARM_R/LEG_L/LEG_R 节点承担）。
       const group = new THREE.Group();
       group.name = 'spongebob';
       group.position.set(0, 0, 15);
       group.rotation.y = Math.PI;
+      // v11 程序化方块向导整体挂在子组里，GLB 就绪后整组移除。
+      const procedural = new THREE.Group();
+      procedural.name = 'spongebob-procedural-fallback';
+      group.add(procedural);
 
       const spongeMat = new THREE.MeshStandardMaterial({ color: 0xf7d54a, roughness: 0.85, metalness: 0.0 });
       const spongeDark = new THREE.MeshStandardMaterial({ color: 0xd9b93a, roughness: 0.85, metalness: 0.0 });
@@ -18242,7 +18248,7 @@ const SCENARIO_REVIEWS = {
       const cheekMat = new THREE.MeshStandardMaterial({ color: 0xf2a0a0, roughness: 0.7, metalness: 0.0 });
       const shoeMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.25, metalness: 0.35 });
 
-      const add = (mesh, x, y, z) => { mesh.position.set(x, y, z); mesh.castShadow = true; group.add(mesh); return mesh; };
+      const add = (mesh, x, y, z) => { mesh.position.set(x, y, z); mesh.castShadow = true; procedural.add(mesh); return mesh; };
 
       // ---- 身体：黄色海绵方块 ----
       add(new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.85, 0.30), spongeMat), 0, 1.28, 0);
@@ -18279,7 +18285,7 @@ const SCENARIO_REVIEWS = {
           const lash = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.07, 0.012), blackMat);
           lash.position.set(sx * 0.13 + i * 0.05, 1.65, 0.155);
           lash.rotation.z = -i * 0.35;
-          group.add(lash);
+          procedural.add(lash);
         }
       }
       // 鼻子
@@ -18290,7 +18296,7 @@ const SCENARIO_REVIEWS = {
       const smile = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.013, 8, 20, Math.PI), blackMat);
       smile.position.set(0, 1.38, 0.16);
       smile.rotation.z = Math.PI;
-      group.add(smile);
+      procedural.add(smile);
       // 两颗大门牙
       add(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.015), whiteMat), -0.038, 1.32, 0.16);
       add(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.015), whiteMat), 0.038, 1.32, 0.16);
@@ -18333,7 +18339,7 @@ const SCENARIO_REVIEWS = {
         hand.position.y = -0.57;
         hand.castShadow = true;
         arm.add(hand);
-        group.add(arm);
+        procedural.add(arm);
         return arm;
       };
 
@@ -18352,7 +18358,7 @@ const SCENARIO_REVIEWS = {
         shoe.position.set(0, -0.52, 0.04);
         shoe.castShadow = true;
         leg.add(shoe);
-        group.add(leg);
+        procedural.add(leg);
         return leg;
       };
 
@@ -18385,6 +18391,64 @@ const SCENARIO_REVIEWS = {
       scene.add(group);
       avatarState.group = group;
       avatarState.target.set(0, 0, 15);
+      loadGuideModel(group, procedural);
+    }
+
+    // v30：加载 Blender 高模向导 GLB，替换程序化方块向导。
+    // GLB 为标准 glTF Y-up、面向 +Z、脚底在原点（与旧向导朝向一致，
+    // 移动转向 atan2(dx, dz) 无需改）；本体高约 1.09m，场景为约 2 倍
+    // 尺度（机柜高 4.2），按旧向导总高 1.71m 等比缩放（约 1.57 倍），
+    // 脚底对齐地面 y=0。四肢节点原点在肩/髋关节、鞋为腿子节点，
+    // 走路摆动绕 X 轴（前后摆）与旧程序化四肢一致；右臂建模时已
+    // 抬起做挥手姿势，摆动幅度在 updateAvatar 里照常叠加。
+    const GUIDE_MODEL_URL = 'assets/guide-spongebob.glb';
+    const GUIDE_TARGET_HEIGHT = 1.71; // 旧方块向导总高（身体顶 1.28+0.425）
+    function loadGuideModel(group, procedural) {
+      new GLTFLoader().load(
+        GUIDE_MODEL_URL,
+        (gltf) => {
+          const model = gltf.scene;
+          const armL = model.getObjectByName('ARM_L');
+          const armR = model.getObjectByName('ARM_R');
+          const legL = model.getObjectByName('LEG_L');
+          const legR = model.getObjectByName('LEG_R');
+          if (!armL || !armR || !legL || !legR) {
+            console.warn('[v30 向导] GLB 缺少四肢节点，保留程序化方块向导兜底。');
+            return;
+          }
+          const box = new THREE.Box3().setFromObject(model);
+          const size = box.getSize(new THREE.Vector3());
+          const scale = GUIDE_TARGET_HEIGHT / (size.y || 1.09);
+          model.scale.setScalar(scale);
+          model.position.y = -box.min.y * scale; // 脚底贴地
+          model.traverse((child) => {
+            if (child.isMesh) {
+              child.castShadow = true;
+              child.frustumCulled = false;
+            }
+          });
+          group.add(model);
+          avatarState.leftArm = armL;
+          avatarState.rightArm = armR;
+          avatarState.leftLeg = legL;
+          avatarState.rightLeg = legR;
+          avatarState.guideModel = model;
+          // 移除程序化兜底并释放其几何/材质
+          group.remove(procedural);
+          procedural.traverse((child) => {
+            if (child.isMesh) {
+              child.geometry?.dispose?.();
+              const mats = Array.isArray(child.material) ? child.material : [child.material];
+              for (const mat of mats) mat?.dispose?.();
+            }
+          });
+          console.info(`[v30 向导] Blender 海绵宝宝向导已加载（缩放 ${scale.toFixed(3)} 倍，高 ${GUIDE_TARGET_HEIGHT}m）。`);
+        },
+        undefined,
+        (error) => {
+          console.warn('[v30 向导] GLB 加载失败，保留程序化方块向导兜底。', error);
+        }
+      );
     }
 
     function buildAvatarObstacles() {
