@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" href="data:," />
-  <title>GPU 智算中心 3D 动环监控 · v28</title>
+  <title>GPU 智算中心 3D 动环监控 · v29</title>
 
   <style>
     :root {
@@ -4032,7 +4032,7 @@
       rows: 4,
       racksPerRow: 10,
       serversPerRack: 8,
-      rack: Object.freeze({ width: 1.8, height: 4.2, depth: 1.7 }),
+      rack: Object.freeze({ width: 1.56, height: 4.2, depth: 2.3 }), // v29 瘦身机柜场景包围盒（见 prepareRackModel）
       spacingX: 2.9,
       spacingZ: 4.6,
       server: Object.freeze({ width: 1.44, height: 0.44, depth: 1.2, gap: 0.22 }),
@@ -17219,20 +17219,22 @@ const SCENARIO_REVIEWS = {
       const canvas = document.createElement('canvas');
       canvas.width = 512; canvas.height = 128;
       const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#141a1f'; ctx.fillRect(0, 0, 512, 128);
-      ctx.fillStyle = '#1d262d'; ctx.fillRect(0, 0, 512, 10);
+      // v29：白节点前面板——铭牌平面占前面大半，必须同步改成白底，
+      // 否则 GLB 机身刷白了、正面仍被深色铭牌盖住。散热孔与文字保留深色。
+      ctx.fillStyle = '#edf0f3'; ctx.fillRect(0, 0, 512, 128);
+      ctx.fillStyle = '#d7dde3'; ctx.fillRect(0, 0, 512, 10);
       // 散热孔
-      ctx.fillStyle = '#05080a';
+      ctx.fillStyle = '#232a30';
       for (let i = 0; i < 8; i += 1) ctx.fillRect(330 + i * 20, 28, 10, 72);
       // LED
-      ctx.fillStyle = '#3ddc84'; ctx.beginPath(); ctx.arc(28, 34, 7, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#57c99d'; ctx.font = 'bold 26px monospace'; ctx.fillText('● RUN', 44, 42);
+      ctx.fillStyle = '#12b76a'; ctx.beginPath(); ctx.arc(28, 34, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0d8a4c'; ctx.font = 'bold 26px monospace'; ctx.fillText('● RUN', 44, 42);
       // 文字：每台服务器的编号 + 型号，近看才清晰
-      ctx.fillStyle = '#e8f0f6'; ctx.font = 'bold 30px monospace';
+      ctx.fillStyle = '#17202a'; ctx.font = 'bold 30px monospace';
       ctx.fillText(serverId, 18, 88);
-      ctx.fillStyle = '#9dc6ef'; ctx.font = '20px monospace';
+      ctx.fillStyle = '#33506b'; ctx.font = '20px monospace';
       ctx.fillText('H100  ·  1024GB  ·  400G', 18, 116);
-      ctx.fillStyle = '#7fa6ad'; ctx.font = '16px monospace';
+      ctx.fillStyle = '#5a6a76'; ctx.font = '16px monospace';
       ctx.fillText(serial, 330, 116);
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -17669,7 +17671,7 @@ const SCENARIO_REVIEWS = {
     function buildFpsObstacles() {
       fpsObstacles.length = 0;
       const halfWidth = 0.78;
-      const halfDepth = 1.3;
+      const halfDepth = 1.18; // v29 瘦身柜深 2.30
       for (const rack of rackGroups) {
         fpsObstacles.push({
           minX: rack.position.x - halfWidth,
@@ -18946,6 +18948,14 @@ const SCENARIO_REVIEWS = {
 
     const RACK_MODEL_URL = 'assets/ai-gigapod-rack.glb';
     const RACK_MODEL_TARGET_HEIGHT = 4.2;
+    // v29 瘦身机柜：GPT v4 GLB 本体为标准比例 0.78宽 x 1.15深 x 4.2高。
+    // 机房场景本身是约 2 倍尺度（柜高 4.2、排间距 4.6、柜间距 2.9），
+    // 若按 GLB 原始宽深直接放，机柜会成细杆且附加件全部悬空。集成层
+    // 非均匀缩放至场景包围盒 1.56宽 x 2.30深 x 4.2高（宽深各 2 倍，
+    // 保持标准机柜宽深比）：深度由 v28 的 2.82 瘦到 2.30，冷通道净宽
+    // 由约 1.78 增至约 2.30，不再太胖；排布/冷通道/相机无需大改。
+    const RACK_MODEL_TARGET_WIDTH = 1.56;
+    const RACK_MODEL_TARGET_DEPTH = 2.3;
 
     function loadRackModel() {
       return new Promise((resolve, reject) => {
@@ -19006,14 +19016,19 @@ const SCENARIO_REVIEWS = {
         cables: cableNames.length,
       };
 
-      // v28 黑色机柜 GLB 已是标准 glTF Y-up（高 4.2m、前面板朝 +Z），
+      // v29 黑色瘦身机柜 GLB（GPT v4）已是标准 glTF Y-up（高 4.2m、
+      // 前面板朝 +Z、上半柜含 STATIC_UPPER_RACK_MODULES 交换机/挡板），
       // 不再做旧模型的 Z-up -> Y-up 旋转，否则整柜躺倒。
       source.updateMatrixWorld(true);
 
       const initialBox = new THREE.Box3().setFromObject(source);
       const initialSize = initialBox.getSize(new THREE.Vector3());
       const scale = RACK_MODEL_TARGET_HEIGHT / initialSize.y;
-      source.scale.setScalar(scale);
+      source.scale.set(
+        RACK_MODEL_TARGET_WIDTH / initialSize.x,
+        scale,
+        RACK_MODEL_TARGET_DEPTH / initialSize.z
+      );
       source.updateMatrixWorld(true);
 
       const normalizedBox = new THREE.Box3().setFromObject(source);
@@ -19039,6 +19054,8 @@ const SCENARIO_REVIEWS = {
 
       const staticCategoryForName = (name) => {
         const lower = name.toLowerCase();
+        // v29：STATIC_UPPER_RACK_MODULES（上部交换机/空白挡板/通风挡板）
+        // 不是服务器节点，归 frame 静态合批，保持深色不刷白。
         if (lower.includes('top_')) return 'top';
         if (lower.includes('cdu') || lower.includes('coolant')) return 'cdu';
         if (lower.includes('cable') || lower.includes('pdu') || lower.includes('grounding')) return 'cableRail';
@@ -19063,7 +19080,12 @@ const SCENARIO_REVIEWS = {
         }
 
         const matrix = new THREE.Matrix4().multiplyMatrices(offsetMatrix, node.matrixWorld);
-        const part = prepareRackPartGeometry(node, matrix);
+        // v29：黑柜 + 白节点是 chen 明确要的外观。服务器本体（及其前面板
+        // 子网格，不含独立状态 LED）走白色喷漆材质；机柜框架/柜门/CDU/PDU
+        // 保持黑色。判定放在集成层，换机柜 GLB 时白节点逻辑继续生效。
+        const part = prepareRackPartGeometry(node, matrix, {
+          isServerExterior: Boolean(serverGroup) && !/status_led|_led$/i.test(node.name || ''),
+        });
         const geometry = part.geometry;
         const lowerName = (node.name || '').toLowerCase();
 
@@ -19194,7 +19216,18 @@ const SCENARIO_REVIEWS = {
       };
     }
 
-    function prepareRackPartGeometry(mesh, matrix) {
+    // v29 白节点喷漆参数：近白 base color + 低金属度 + 适中粗糙度，
+    // 靠漫反射呈现干净白色，不靠环境反射洗成银灰，也不发光过曝。
+    // 机箱钢板、前面板塑料、顶盖缎面钢给三档略有区别的白，保留层次。
+    const WHITE_NODE_PAINTS = [
+      { pattern: /POWDERCOATED_STEEL|POWDER_COATED|CHASSIS|ENCLOSURE|HOUSING/i, color: 0xf0f2f5, metalness: 0.15, roughness: 0.48, envMapIntensity: 0.55 },
+      { pattern: /ENGINEERING_PLASTIC|FRONT_PANEL|BEZEL|FACEPLATE/i, color: 0xe9edf1, metalness: 0.08, roughness: 0.55, envMapIntensity: 0.5 },
+      { pattern: /STEEL_SATIN|TOP_COVER|COVER_PLATE/i, color: 0xf4f6f8, metalness: 0.2, roughness: 0.42, envMapIntensity: 0.6 },
+    ];
+    // 白面板上保留的深色细节：格栅/凹槽/网孔/标签/显示玻璃/LED 不刷白。
+    const WHITE_NODE_KEEP_DARK = /RECESSED|GRILLE|PERFORATED|MICROPERFORATED|VENT|LABEL|DISPLAY|GLASS|LED|RUBBER|CABLE/i;
+
+    function prepareRackPartGeometry(mesh, matrix, options = {}) {
       let geometry = mesh.geometry.index
         ? mesh.geometry.toNonIndexed()
         : mesh.geometry.clone();
@@ -19212,8 +19245,78 @@ const SCENARIO_REVIEWS = {
       }
       geometry.computeBoundingBox();
 
-      const materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material])
+      let materials = (Array.isArray(mesh.material) ? mesh.material : [mesh.material])
         .map((material) => material || new THREE.MeshStandardMaterial({ color: 0x888888 }));
+      if (options.isServerExterior) {
+        // 服务器与机柜共用同一批黑色材质对象（喷漆钢/工程塑料/缎面钢/
+        // 拉丝铝在柜体、CDU、PDU 上也用），必须先克隆再刷白，直接改
+        // 原材质会把黑柜一起刷白。深色细节与 LED 保留原材质不动。
+        let painted = 0;
+        materials = materials.map((material) => {
+          const name = material.name || '';
+          if (WHITE_NODE_KEEP_DARK.test(name)) {
+            return material;
+          }
+          const paint = WHITE_NODE_PAINTS.find((entry) => entry.pattern.test(name));
+          if (paint) {
+            painted += 1;
+            const white = material.clone();
+            white.name = `${name}__WHITE_NODE`;
+            white.color.setHex(paint.color);
+            white.metalness = paint.metalness;
+            white.roughness = paint.roughness;
+            white.envMapIntensity = paint.envMapIntensity;
+            if (white.emissive) {
+              white.emissive.setHex(0x000000);
+              white.emissiveIntensity = 0;
+            }
+            return white;
+          }
+          if (/ALUMINIUM|ALUMINUM/i.test(name)) {
+            // 拉丝铝饰条（把手/滑轨）保留浅银色作点缀，但压低金属度，
+            // 避免在白面板上被环境反射洗成镜面银灰。
+            const trim = material.clone();
+            trim.name = `${name}__WHITE_NODE_TRIM`;
+            trim.color.setHex(0xd6dbe0);
+            trim.metalness = 0.45;
+            trim.roughness = 0.38;
+            trim.envMapIntensity = 0.65;
+            return trim;
+          }
+          return material;
+        });
+        if (painted === 0) {
+          // 兜底：将来换机柜 GLB 若外壳材质改名、白名单没命中，
+          // 把近黑的非细节材质刷白，保证节点仍是白外表。
+          materials = materials.map((material) => {
+            const name = material.name || '';
+            const color = material.color;
+            const nearBlack = color && Math.max(color.r, color.g, color.b) < 0.1;
+            if (!nearBlack || WHITE_NODE_KEEP_DARK.test(name) || /ALUMINIUM|ALUMINUM|COPPER/i.test(name)) {
+              return material;
+            }
+            const white = material.clone();
+            white.name = `${name}__WHITE_NODE`;
+            white.color.setHex(0xf0f2f5);
+            white.metalness = 0.15;
+            white.roughness = 0.48;
+            white.envMapIntensity = 0.55;
+            return white;
+          });
+        }
+      }
+      // 机柜侧保持黑色：GLB 若有材质未写 metallicFactor，glTF 默认
+      // 金属度=1，环境反射会把黑色喷漆钢/门板五金洗成银白。非真金属
+      // 材质金属度压回 0.25，保留拉丝铝/铜/缎面钢的反射。白节点克隆
+      // 材质金属度已在 0.08–0.45，不受此钳制影响。
+      for (const material of materials) {
+        if (material.metalness > 0.6 && !/ALUMINIUM|ALUMINUM|COPPER|STEEL_SATIN/i.test(material.name || '')) {
+          material.metalness = 0.25;
+        }
+        if (material.roughness !== undefined && material.roughness > 0.95) {
+          material.roughness = 0.72;
+        }
+      }
       if (geometry.groups.length === 0) {
         geometry.addGroup(0, geometry.getAttribute('position').count, 0);
       }
@@ -19281,33 +19384,33 @@ const SCENARIO_REVIEWS = {
         metalness: 0.62,
       });
 
-      for (const [x, material] of [[-0.48, blue], [0.48, red]]) {
+      for (const [x, material] of [[-0.43, blue], [0.43, red]]) { // v29 瘦身柜宽 1.56
         const pipe = new THREE.Mesh(
           new THREE.CylinderGeometry(0.032, 0.032, 3.15, 8),
           material
         );
-        pipe.position.set(x, 1.9, -1.52);
+        pipe.position.set(x, 1.9, -1.24); // v29 柜深 2.30，后脸 -1.15
         manifold.add(pipe);
         for (let y = 0.55; y <= 3.1; y += 0.55) {
           const coupling = new THREE.Mesh(
             new THREE.CylinderGeometry(0.045, 0.045, 0.035, 8),
             steel
           );
-          coupling.position.set(x, y, -1.52);
+          coupling.position.set(x, y, -1.24);
           manifold.add(coupling);
         }
       }
-      const topBar = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.05, 0.06), steel);
-      topBar.position.set(0, 3.48, -1.52);
+      const topBar = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.05, 0.06), steel);
+      topBar.position.set(0, 3.48, -1.24);
       manifold.add(topBar);
       // v5：供回水口加铭牌，不然蓝红两根管分不清哪根是供水
-      for (const [x, line1, line2] of [[-0.48, '供水 18°C', 'SUPPLY'], [0.48, '回水 28°C', 'RETURN']]) {
+      for (const [x, line1, line2] of [[-0.43, '供水 18°C', 'SUPPLY'], [0.43, '回水 28°C', 'RETURN']]) {
         const plate = new THREE.Mesh(
           new THREE.PlaneGeometry(0.34, 0.085),
           new THREE.MeshStandardMaterial({ map: createTextPlateTexture(line1, line2), roughness: 0.5 })
         );
         plate.rotation.y = Math.PI;
-        plate.position.set(x, 3.62, -1.54);
+        plate.position.set(x, 3.62, -1.26);
         manifold.add(plate);
       }
       rackGroup.add(manifold);
@@ -19345,7 +19448,7 @@ const SCENARIO_REVIEWS = {
       scene.add(focusLight.target);
 
       // 机柜底部的冷色光池，用极低成本模拟底部灯光在地面上的反射。
-      const rackGlowGeometry = new THREE.PlaneGeometry(1.9, 2.7);
+      const rackGlowGeometry = new THREE.PlaneGeometry(1.75, 2.5); // v29 瘦身柜 1.56x2.30
       rackGlowGeometry.rotateX(-Math.PI / 2);
       const rackGlowMaterial = new THREE.MeshBasicMaterial({
         map: createFloorGlowTexture(),
@@ -19490,7 +19593,7 @@ const SCENARIO_REVIEWS = {
             const labelTexture = createFrontLabelTexture(serverId, serverMesh.userData.fruSerial);
             const labelPlane = new THREE.Mesh(
               new THREE.PlaneGeometry(slot.bodySize.x * 0.92, slot.bodySize.y * 0.72),
-              new THREE.MeshStandardMaterial({ map: labelTexture, roughness: 0.5, metalness: 0.3 })
+              new THREE.MeshStandardMaterial({ map: labelTexture, roughness: 0.52, metalness: 0.12, envMapIntensity: 0.55 })
             );
             labelPlane.name = `${serverId}-front-label`;
             labelPlane.position.copy(slot.bodyOffset);
@@ -19516,7 +19619,7 @@ const SCENARIO_REVIEWS = {
             })
           );
           cduPlane.name = `${rackId}-cdu-screen`;
-          cduPlane.position.set(0.48, 0.55, 1.43);
+          cduPlane.position.set(0.36, 0.55, 1.16); // v29 前脸 z=+1.15
           rackGroup.add(cduPlane);
 
           // v5：U 位标尺（左前沿，01-42）+ PDU（右后沿，12 路 C13）
@@ -19525,27 +19628,27 @@ const SCENARIO_REVIEWS = {
             new THREE.MeshStandardMaterial({ map: uRulerTex, roughness: 0.6, metalness: 0.2 })
           );
           uRuler.name = `${rackId}-u-ruler`;
-          uRuler.position.set(-0.82, 2.1, 1.43);
+          uRuler.position.set(-0.74, 2.1, 1.16);
           rackGroup.add(uRuler);
           const pduBox = new THREE.Mesh(
             new THREE.BoxGeometry(0.1, 3.4, 0.07),
             new THREE.MeshStandardMaterial({ color: 0x1c2126, roughness: 0.5, metalness: 0.5 })
           );
-          pduBox.position.set(0.8, 2.0, -1.36);
+          pduBox.position.set(0.72, 2.0, -1.1); // v29 后脸 z=-1.15
           rackGroup.add(pduBox);
           const pduFace = new THREE.Mesh(
             new THREE.PlaneGeometry(0.09, 3.3),
             new THREE.MeshStandardMaterial({ map: pduTex, roughness: 0.5, metalness: 0.3 })
           );
           pduFace.rotation.y = Math.PI;
-          pduFace.position.set(0.8, 2.0, -1.405);
+          pduFace.position.set(0.72, 2.0, -1.145);
           rackGroup.add(pduFace);
 
           // v5：每机柜一颗状态灯，正常绿呼吸、机柜里有故障节点就红闪
           const ledMat = new THREE.MeshStandardMaterial({ color: 0x1a2a1a, emissive: 0x2aff8a, emissiveIntensity: 0.7, roughness: 0.4 });
           const rackLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.02), ledMat);
           rackLed.name = `${rackId}-status-led`;
-          rackLed.position.set(0.7, 3.95, 1.43);
+          rackLed.position.set(0.64, 3.95, 1.16);
           rackGroup.add(rackLed);
           rackStatusLeds.push({ material: ledMat, rackId, phase: rackNumber * 0.7 });
 
@@ -25030,6 +25133,8 @@ const SCENARIO_REVIEWS = {
 
     function restoreOverviewCamera(duration = 0.85) {
       if (!assemblyMode.savedCamera || !assemblyMode.savedTarget) {
+        controls.enabled = true;
+        controls.update();
         return;
       }
 
@@ -25070,7 +25175,11 @@ const SCENARIO_REVIEWS = {
       if (assemblyMode.focusGroup) {
         assemblyMode.focusGroup.parent?.remove(assemblyMode.focusGroup);
         for (const part of assemblyMode.focusParts) {
-          part.material.dispose();
+          // v29：focusParts 材质是多材质数组，逐个 dispose；
+          // 旧代码 part.material.dispose() 对数组抛错，中断退出清理，
+          // 导致视角/状态卡死。
+          const mats = Array.isArray(part.material) ? part.material : [part.material];
+          for (const m of mats) m?.dispose();
         }
       }
 
@@ -25317,6 +25426,9 @@ const SCENARIO_REVIEWS = {
       setAssemblyStep(1);
       updateAssemblyButton(false);
       setAssemblyAnimating(false);
+      // v29：退出拆解后视角必须恢复可控（相机动画 onComplete 也会置 true，
+      // 这里兜底，防止动画被打断时 controls 永久禁用）。
+      controls.enabled = true;
 
       for (const server of servers) {
         refreshServerLabel(server);
