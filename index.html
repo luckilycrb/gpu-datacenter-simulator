@@ -2614,6 +2614,18 @@
       will-change: transform;
     }
 
+
+    .terminal-resize-handle {
+      position: absolute; top: -5px; left: 0; right: 0; height: 10px;
+      cursor: ns-resize; z-index: 5; touch-action: none;
+    }
+    .terminal-resize-handle::after {
+      content: ""; position: absolute; left: 50%; top: 4px; width: 56px; height: 3px;
+      transform: translateX(-50%); border-radius: 2px; background: rgba(150,180,210,.45);
+    }
+    .terminal-resize-handle:hover::after, .terminal-resize-handle.dragging::after { background: rgba(92,200,150,.9); }
+    body.terminal-resizing { cursor: ns-resize; user-select: none; }
+
     .terminal.is-collapsed {
       transform: translateY(calc(100% + 2px));
       pointer-events: none;
@@ -3924,6 +3936,7 @@
   </aside>
 
   <section id="terminal" class="terminal" aria-label="运维终端">
+    <div id="terminal-resize-handle" class="terminal-resize-handle" title="拖动调整终端高度，双击恢复默认"></div>
     <header class="terminal-head">
       <span class="terminal-title">
         <span class="terminal-led" aria-hidden="true"></span>
@@ -25786,6 +25799,41 @@ const SCENARIO_REVIEWS = {
           this.input.value = '';
           this.execute(command);
         });
+
+
+        // 终端高度拖拽调整（用户反馈：长命令输出被挡）
+        const handle = document.getElementById('terminal-resize-handle');
+        const savedH = parseInt(localStorage.getItem('terminal-height') || '', 10);
+        if (savedH >= 140 && savedH <= window.innerHeight * 0.85) {
+          document.documentElement.style.setProperty('--terminal-height', savedH + 'px');
+        }
+        if (handle) {
+          handle.addEventListener('pointerdown', (event) => {
+            event.preventDefault();
+            handle.classList.add('dragging');
+            document.body.classList.add('terminal-resizing');
+            const startY = event.clientY;
+            const startH = this.root.getBoundingClientRect().height;
+            const move = (e) => {
+              const hgt = Math.min(window.innerHeight * 0.85, Math.max(140, startH + (startY - e.clientY)));
+              document.documentElement.style.setProperty('--terminal-height', hgt + 'px');
+            };
+            const up = () => {
+              handle.classList.remove('dragging');
+              document.body.classList.remove('terminal-resizing');
+              localStorage.setItem('terminal-height', String(Math.round(this.root.getBoundingClientRect().height)));
+              window.removeEventListener('pointermove', move);
+              window.removeEventListener('pointerup', up);
+              this.output.scrollTop = this.output.scrollHeight;
+            };
+            window.addEventListener('pointermove', move);
+            window.addEventListener('pointerup', up);
+          });
+          handle.addEventListener('dblclick', () => {
+            document.documentElement.style.setProperty('--terminal-height', '250px');
+            localStorage.removeItem('terminal-height');
+          });
+        }
 
         this.printWelcome();
       },
