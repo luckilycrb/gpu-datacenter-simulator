@@ -2616,11 +2616,11 @@
 
 
     .terminal-resize-handle {
-      position: absolute; top: -5px; left: 0; right: 0; height: 10px;
+      position: absolute; top: -8px; left: 0; right: 0; height: 16px;
       cursor: ns-resize; z-index: 5; touch-action: none;
     }
     .terminal-resize-handle::after {
-      content: ""; position: absolute; left: 50%; top: 4px; width: 56px; height: 3px;
+      content: ""; position: absolute; left: 50%; top: 4px; width: 72px; height: 4px;
       transform: translateX(-50%); border-radius: 2px; background: rgba(150,180,210,.45);
     }
     .terminal-resize-handle:hover::after, .terminal-resize-handle.dragging::after { background: rgba(92,200,150,.9); }
@@ -25829,6 +25829,8 @@ const SCENARIO_REVIEWS = {
             window.addEventListener('pointermove', move);
             window.addEventListener('pointerup', up);
           });
+          const head = this.root.querySelector('.terminal-head');
+          if (head) { head.style.cursor = 'ns-resize'; head.title = '拖动调整终端高度'; head.addEventListener('pointerdown', (e) => { if (!e.target.closest('button')) handle.dispatchEvent(new PointerEvent('pointerdown', e)); }); }
           handle.addEventListener('dblclick', () => {
             document.documentElement.style.setProperty('--terminal-height', '250px');
             localStorage.removeItem('terminal-height');
