@@ -25,8 +25,4 @@
 
 单文件 HTML + Three.js，零后端，打开即用。服务器与向导模型用 Blender 建模导出 GLB。
 
-## 作者
-
-luck — 深圳，GPU 服务器运维方向在读学生。个人博客：https://luckilycrb.github.io/luck-portfolio/
-
 觉得有用点个 Star ⭐，有反馈欢迎提 Issue。
