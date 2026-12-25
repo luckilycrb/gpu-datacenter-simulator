@@ -16878,8 +16878,8 @@ const SCENARIO_REVIEWS = {
 
     function initScene() {
       scene = new THREE.Scene();
-      scene.background = new THREE.Color(0x111111);
-      scene.fog = new THREE.Fog(0x111111, 20, 60);
+      scene.background = createBackdropTexture();
+      scene.fog = new THREE.Fog(0x0c131a, 34, 110);
 
       const viewport = getSceneViewport();
 
@@ -16901,7 +16901,7 @@ const SCENARIO_REVIEWS = {
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 0.96;
+      renderer.toneMappingExposure = 1.04;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.domElement.setAttribute('aria-label', '3D 数据中心机房场景');
       renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -16918,7 +16918,7 @@ const SCENARIO_REVIEWS = {
     function initLights() {
       // v6：灯光提亮。原来机柜正面偏暗、服务器分不清，环境光/主光/补光都调高，
       // 冷通道上方再加两条灯带，气流粒子也更亮。
-      const ambientLight = new THREE.AmbientLight(COLORS.ambient, 0.55);
+      const ambientLight = new THREE.AmbientLight(COLORS.ambient, 0.6);
       ambientLight.name = 'AmbientLight';
       scene.add(ambientLight);
 
@@ -17175,6 +17175,160 @@ const SCENARIO_REVIEWS = {
       return texture;
     }
 
+    function createBackdropTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      const gradient = ctx.createRadialGradient(256, 320, 30, 256, 320, 430);
+      gradient.addColorStop(0, '#22313e');
+      gradient.addColorStop(0.42, '#121c26');
+      gradient.addColorStop(1, '#05080c');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 512, 512);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    }
+
+    function createContactShadowTexture() {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const gradient = ctx.createRadialGradient(size / 2, size / 2, size * 0.06, size / 2, size / 2, size / 2);
+      gradient.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+      gradient.addColorStop(0.45, 'rgba(0, 0, 0, 0.42)');
+      gradient.addColorStop(0.78, 'rgba(0, 0, 0, 0.12)');
+      gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, size, size);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    }
+
+    function createFloorMarkingsTexture() {
+      const W = 2048;
+      const H = Math.round((W * 28) / 40);
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      const X = (x) => ((x + 20) / 40) * W;
+      const Z = (z) => ((z + 14) / 28) * H;
+
+      // 通道底色与边界
+      const aisleBands = [
+        { z: 0, half: 0.95, fill: 'rgba(205, 222, 234, 0.05)', line: 'rgba(210, 224, 236, 0.46)', label: 'HOT AISLE  ·  热通道' },
+        { z: -4.6, half: 1.02, fill: 'rgba(78, 160, 188, 0.06)', line: 'rgba(122, 196, 220, 0.34)', label: 'COLD AISLE 01  ·  冷通道' },
+        { z: 4.6, half: 1.02, fill: 'rgba(78, 160, 188, 0.06)', line: 'rgba(122, 196, 220, 0.34)', label: 'COLD AISLE 02  ·  冷通道' },
+      ];
+      for (const band of aisleBands) {
+        ctx.fillStyle = band.fill;
+        ctx.fillRect(X(-14.7), Z(band.z - band.half), X(14.7) - X(-14.7), Z(band.z + band.half) - Z(band.z - band.half));
+        ctx.strokeStyle = band.line;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([30, 22]);
+        for (const edgeZ of [band.z - band.half, band.z + band.half]) {
+          ctx.beginPath();
+          ctx.moveTo(X(-14.7), Z(edgeZ));
+          ctx.lineTo(X(14.7), Z(edgeZ));
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        ctx.fillStyle = band.line;
+        ctx.font = 'bold 24px "Microsoft YaHei", "PingFang SC", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(band.label, X(-14.35), Z(band.z - band.half) - 10);
+      }
+
+      // 中央通道的疏散方向箭头
+      ctx.fillStyle = 'rgba(212, 226, 236, 0.34)';
+      for (const ax of [-11.4, -6.2, 5.6, 10.4]) {
+        const tipX = X(ax + 0.55);
+        const tailX = X(ax - 0.35);
+        const midY = Z(0);
+        ctx.beginPath();
+        ctx.moveTo(tipX, midY);
+        ctx.lineTo(tailX, midY - 0.26 * (H / 28));
+        ctx.lineTo(tailX, midY - 0.1 * (H / 28));
+        ctx.lineTo(X(ax - 0.35), midY - 0.1 * (H / 28));
+        ctx.lineTo(X(ax - 0.35), midY + 0.1 * (H / 28));
+        ctx.lineTo(tailX, midY + 0.1 * (H / 28));
+        ctx.lineTo(tailX, midY + 0.26 * (H / 28));
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 设备区黄色警戒线与防踩踏斜纹
+      ctx.strokeStyle = 'rgba(228, 186, 66, 0.42)';
+      ctx.lineWidth = 6;
+      for (const x of [-14.1, 14.1]) {
+        ctx.beginPath();
+        ctx.moveTo(X(x), Z(-9.6));
+        ctx.lineTo(X(x), Z(9.6));
+        ctx.stroke();
+      }
+      const hatched = { x0: 14.4, x1: 17.6, z0: -7.6, z1: 7.6 };
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(X(hatched.x0), Z(hatched.z0), X(hatched.x1) - X(hatched.x0), Z(hatched.z1) - Z(hatched.z0));
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(228, 186, 66, 0.15)';
+      ctx.lineWidth = 9;
+      const hatchH = Z(hatched.z1) - Z(hatched.z0);
+      for (let px = X(hatched.x0) - hatchH; px < X(hatched.x1) + hatchH; px += 34) {
+        ctx.beginPath();
+        ctx.moveTo(px, Z(hatched.z1));
+        ctx.lineTo(px + hatchH, Z(hatched.z0));
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 机柜行号喷字（两侧设备通道）
+      ctx.font = 'bold 26px "Microsoft YaHei", monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(206, 220, 232, 0.5)';
+      const rowCenters = [-6.9, -2.3, 2.3, 6.9];
+      rowCenters.forEach((rz, index) => {
+        const label = `ROW 0${index + 1}`;
+        for (const sideX of [-15.85, 15.85]) {
+          ctx.fillText(label, X(sideX), Z(rz) + 8);
+          ctx.fillRect(X(sideX) - 34, Z(rz) + 22, 68, 3);
+        }
+      });
+
+      // 地面区域喷涂
+      ctx.font = 'bold 30px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(200, 216, 228, 0.15)';
+      ctx.fillText('GPU 智算中心  ·  A 区微模块机房', X(0), Z(8.65));
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return texture;
+    }
+
+    function createFloorMarkings() {
+      const markings = new THREE.Mesh(
+        new THREE.PlaneGeometry(40, 28),
+        new THREE.MeshBasicMaterial({
+          map: createFloorMarkingsTexture(),
+          transparent: true,
+          opacity: 0.76,
+          depthWrite: false,
+        })
+      );
+      markings.name = 'FloorMarkings';
+      markings.rotation.x = -Math.PI / 2;
+      markings.position.set(0, 0.006, 0);
+      markings.renderOrder = 1;
+      scene.add(markings);
+    }
+
 
     /* ============================================================
        v2 贴图升级：程序化贴图（CanvasTexture，无需外部图片文件）
@@ -17273,6 +17427,187 @@ const SCENARIO_REVIEWS = {
       return tex;
     }
 
+
+    function createWallPanelTexture(repeatX) {
+      const size = 512;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 0, size);
+      grad.addColorStop(0, '#68757f');
+      grad.addColorStop(0.55, '#56636d');
+      grad.addColorStop(1, '#45505a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+
+      const cols = 4;
+      const colW = size / cols;
+      for (let i = 0; i <= cols; i += 1) {
+        const x = i * colW;
+        ctx.fillStyle = 'rgba(22, 30, 38, 0.55)';
+        ctx.fillRect(x - 1.5, 0, 3, size);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+        ctx.fillRect(x + 1.5, 0, 1.5, size);
+        for (let y = 26; y < size * 0.7; y += 58) {
+          ctx.fillStyle = 'rgba(20, 28, 34, 0.4)';
+          ctx.beginPath();
+          ctx.arc(x + 13, y, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.fillStyle = 'rgba(20, 28, 35, 0.45)';
+      ctx.fillRect(0, size * 0.44, size, 2.5);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.fillRect(0, size * 0.44 + 2.5, size, 1.5);
+
+      const dadoTop = size * 0.73;
+      ctx.fillStyle = '#39434c';
+      ctx.fillRect(0, dadoTop, size, size - dadoTop);
+      ctx.fillStyle = 'rgba(24, 30, 36, 0.65)';
+      ctx.fillRect(0, dadoTop, size, 4);
+      ctx.fillStyle = '#2a4d68';
+      ctx.fillRect(0, dadoTop - 16, size, 8);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+      ctx.fillRect(0, dadoTop - 8, size, 1.5);
+
+      for (let i = 0; i < 700; i += 1) {
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255, 255, 255, 0.025)' : 'rgba(0, 0, 0, 0.05)';
+        ctx.fillRect(Math.random() * size, Math.random() * size, 1.5, 1.5);
+      }
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.ClampToEdgeWrapping;
+      texture.repeat.set(repeatX, 1);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return texture;
+    }
+
+    function createHallSignTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#0b1721';
+      ctx.fillRect(0, 0, 1024, 256);
+      const gradient = ctx.createLinearGradient(0, 0, 1024, 0);
+      gradient.addColorStop(0, 'rgba(58, 118, 158, 0.35)');
+      gradient.addColorStop(1, 'rgba(58, 118, 158, 0.02)');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 1024, 256);
+      ctx.strokeStyle = '#38566c';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(8, 8, 1008, 240);
+      ctx.fillStyle = '#e9a23b';
+      ctx.fillRect(36, 44, 12, 168);
+      ctx.fillStyle = '#eaf4fa';
+      ctx.font = 'bold 68px "Microsoft YaHei", "PingFang SC", sans-serif';
+      ctx.fillText('A 区 · GPU 智算中心', 78, 124);
+      ctx.fillStyle = '#8fb3ca';
+      ctx.font = 'bold 26px "Segoe UI", monospace';
+      ctx.fillText('AI COMPUTE HALL  ·  ZONE A  ·  2.4 MW IT LOAD', 80, 186);
+      ctx.fillStyle = 'rgba(120, 170, 205, 0.32)';
+      ctx.font = 'bold 66px "Segoe UI", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('IDC//01', 986, 218);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      return texture;
+    }
+
+    function createExitSignTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 160;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#0a7a42';
+      ctx.fillRect(0, 0, 512, 160);
+      ctx.strokeStyle = '#bdf5d2';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(8, 8, 496, 144);
+      ctx.fillStyle = '#f2fff7';
+      ctx.font = 'bold 62px "Microsoft YaHei", "PingFang SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('安全出口  EXIT →', 256, 102);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    }
+
+    function createFacilityScreenTexture(title, line1, line2) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 192;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#04171e';
+      ctx.fillRect(0, 0, 512, 192);
+      const glow = ctx.createLinearGradient(0, 0, 512, 192);
+      glow.addColorStop(0, 'rgba(40, 140, 160, 0.25)');
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, 512, 192);
+      ctx.strokeStyle = 'rgba(84, 196, 206, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(6, 6, 500, 180);
+      ctx.fillStyle = '#6fe6df';
+      ctx.font = 'bold 30px "Segoe UI", monospace';
+      ctx.fillText(title, 22, 46);
+      ctx.fillStyle = '#e6f7ff';
+      ctx.font = 'bold 54px "Segoe UI", monospace';
+      ctx.fillText(line1, 22, 112);
+      ctx.fillStyle = '#9cc6dd';
+      ctx.font = '24px "Segoe UI", monospace';
+      ctx.fillText(line2, 22, 158);
+      ctx.fillStyle = '#3ee08a';
+      ctx.beginPath();
+      ctx.arc(468, 42, 9, 0, Math.PI * 2);
+      ctx.fill();
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    }
+
+    function createFanGrilleTexture() {
+      const size = 256;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, size, size);
+      ctx.fillStyle = '#1a2229';
+      ctx.beginPath();
+      ctx.arc(128, 128, 126, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#48545e';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(128, 128, 118, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(130, 148, 160, 0.55)';
+      ctx.lineWidth = 5;
+      for (let i = 0; i < 12; i += 1) {
+        const angle = (i / 12) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(128 + Math.cos(angle) * 26, 128 + Math.sin(angle) * 26);
+        ctx.lineTo(128 + Math.cos(angle) * 110, 128 + Math.sin(angle) * 110);
+        ctx.stroke();
+      }
+      for (const r of [42, 74, 100]) {
+        ctx.beginPath();
+        ctx.arc(128, 128, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#2a333b';
+      ctx.beginPath();
+      ctx.arc(128, 128, 22, 0, Math.PI * 2);
+      ctx.fill();
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      return texture;
+    }
 
     /* v3：拆解零件的顶面 / 标签贴图（CanvasTexture，文字朝向按顶面朝前阅读） */
     function createGpuFinLightTexture() {
@@ -18052,6 +18387,7 @@ const SCENARIO_REVIEWS = {
         const crac = new THREE.Group();
         crac.position.set(x, 0, z);
         crac.rotation.y = rotation;
+        const cracId = (label || 'CRAC').split(' ')[0];
         const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.3, 0.95), equipmentBody);
         body.position.y = 1.15;
         body.castShadow = true;
@@ -18066,12 +18402,31 @@ const SCENARIO_REVIEWS = {
           slat.position.set(0, 0.35 + i * 0.13, 0.515);
           crac.add(slat);
         }
+        const accent = new THREE.Mesh(
+          new THREE.BoxGeometry(1.18, 0.05, 0.02),
+          new THREE.MeshBasicMaterial({ color: 0x2f8fce })
+        );
+        accent.position.set(0, 0.2, 0.512);
+        crac.add(accent);
         const display = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.02), indicatorMaterial);
         display.position.set(0, 2.04, 0.515);
         crac.add(display);
-        const fan = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.035, 8, 24), grilleMaterial);
+        const screen = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.62, 0.24),
+          new THREE.MeshBasicMaterial({ map: createFacilityScreenTexture(cracId, '24.0°C · 45%RH', 'SUPPLY AIR · 6500 m³/h'), toneMapped: false })
+        );
+        screen.position.set(0, 1.98, 0.532);
+        crac.add(screen);
+        const fanGrille = new THREE.Mesh(
+          new THREE.CircleGeometry(0.43, 32),
+          new THREE.MeshStandardMaterial({ map: createFanGrilleTexture(), roughness: 0.5, metalness: 0.45 })
+        );
+        fanGrille.rotation.x = -Math.PI / 2;
+        fanGrille.position.set(0, 2.312, 0.05);
+        crac.add(fanGrille);
+        const fan = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.03, 8, 24), grilleMaterial);
         fan.rotation.x = Math.PI / 2;
-        fan.position.set(0, 2.31, 0.05);
+        fan.position.set(0, 2.318, 0.05);
         crac.add(fan);
         facilityGroup.add(crac);
       };
@@ -18080,6 +18435,7 @@ const SCENARIO_REVIEWS = {
         const cdu = new THREE.Group();
         cdu.position.set(x, 0, z);
         cdu.rotation.y = rotation;
+        const cduId = (label || 'CDU').split(' ')[0];
         const body = new THREE.Mesh(new THREE.BoxGeometry(1.45, 2.15, 0.95), equipmentBody);
         body.position.y = 1.08;
         body.castShadow = true;
@@ -18092,6 +18448,12 @@ const SCENARIO_REVIEWS = {
         const display = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.02), indicatorMaterial);
         display.position.set(0, 1.86, 0.515);
         cdu.add(display);
+        const screen = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.72, 0.27),
+          new THREE.MeshBasicMaterial({ map: createFacilityScreenTexture(cduId, '24.6°C · 118 L/min', 'PUMP NORMAL · ΔP 1.8 bar'), toneMapped: false })
+        );
+        screen.position.set(0, 1.82, 0.534);
+        cdu.add(screen);
         for (const px of [-0.33, 0.33]) {
           const pump = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.035, 16), grilleMaterial);
           pump.rotation.x = Math.PI / 2;
@@ -18230,9 +18592,235 @@ const SCENARIO_REVIEWS = {
       }
 
       // 人员门已随实体墙体一起移除。
+      createRoomShell(facilityGroup);
       idcFacilityGroup = facilityGroup;
 
       scene.add(facilityGroup);
+    }
+
+    /* v31：机房建筑外壳与陈设。墙面只朝机房内侧渲染（单面），
+       上帝视角/第三人称在围护之外看不到墙，不会挡住机柜；进入第一人称
+       或巡检视角时自动看到墙面、门和标识。所有陈设都在 |x|>14 的设备区，
+       不参与寻路和碰撞。 */
+    function createRoomShell(facilityGroup) {
+      const shell = new THREE.Group();
+      shell.name = 'RoomShell';
+
+      const wallDefs = [
+        { width: 36.4, position: [0, 2.6, -12.2], rotationY: 0, repeat: 8 },
+        { width: 26.4, position: [-18, 2.6, 1.0], rotationY: Math.PI / 2, repeat: 6 },
+        { width: 26.4, position: [18, 2.6, 1.0], rotationY: -Math.PI / 2, repeat: 6 },
+        { width: 36.4, position: [0, 2.6, 14.2], rotationY: Math.PI, repeat: 8 },
+      ];
+      for (const def of wallDefs) {
+        const material = new THREE.MeshStandardMaterial({
+          map: createWallPanelTexture(def.repeat),
+          roughness: 0.8,
+          metalness: 0.16,
+          envMapIntensity: 0.38,
+        });
+        const wall = new THREE.Mesh(new THREE.PlaneGeometry(def.width, 5.2), material);
+        wall.position.set(...def.position);
+        wall.rotation.y = def.rotationY;
+        wall.receiveShadow = true;
+        shell.add(wall);
+      }
+
+      const skirtingMat = new THREE.MeshStandardMaterial({ color: 0x232b32, roughness: 0.45, metalness: 0.5 });
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x78858f, roughness: 0.38, metalness: 0.65 });
+      const skirtingSpecs = [
+        [new THREE.BoxGeometry(36.0, 0.16, 0.08), [0, 0.08, -12.14]],
+        [new THREE.BoxGeometry(0.08, 0.16, 26.0), [-17.94, 0.08, 1.0]],
+        [new THREE.BoxGeometry(0.08, 0.16, 26.0), [17.94, 0.08, 1.0]],
+      ];
+      for (const [geometry, position] of skirtingSpecs) {
+        const skirting = new THREE.Mesh(geometry, skirtingMat);
+        skirting.position.set(...position);
+        shell.add(skirting);
+      }
+      const railSpecs = [
+        [new THREE.BoxGeometry(36.0, 0.05, 0.05), [0, 1.46, -12.14]],
+        [new THREE.BoxGeometry(0.05, 0.05, 26.0), [-17.94, 1.46, 1.0]],
+        [new THREE.BoxGeometry(0.05, 0.05, 26.0), [17.94, 1.46, 1.0]],
+      ];
+      for (const [geometry, position] of railSpecs) {
+        const rail = new THREE.Mesh(geometry, railMat);
+        rail.position.set(...position);
+        shell.add(rail);
+      }
+
+      const pilasterMat = new THREE.MeshStandardMaterial({ color: 0x626f79, roughness: 0.6, metalness: 0.3 });
+      for (const [px, pz] of [[-17.82, -12.0], [17.82, -12.0]]) {
+        const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.42, 5.2, 0.42), pilasterMat);
+        pilaster.position.set(px, 2.6, pz);
+        pilaster.castShadow = true;
+        pilaster.receiveShadow = true;
+        shell.add(pilaster);
+      }
+
+      const trayMat = new THREE.MeshStandardMaterial({ color: 0x7c8891, roughness: 0.4, metalness: 0.72 });
+      const rearTray = new THREE.Mesh(new THREE.BoxGeometry(34, 0.06, 0.36), trayMat);
+      rearTray.position.set(0, 3.06, -11.92);
+      shell.add(rearTray);
+      const rearCableColors = [0x9e4d43, 0x426f99, 0xb08c45, 0x4c856a, 0x5f607a];
+      rearCableColors.forEach((color, index) => {
+        const cable = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.025, 0.025, 33.6, 6),
+          new THREE.MeshStandardMaterial({ color, roughness: 0.58, metalness: 0.16 })
+        );
+        cable.rotation.z = Math.PI / 2;
+        cable.position.set(0, 3.11, -12.02 + index * 0.055);
+        shell.add(cable);
+      });
+
+      const hallSign = new THREE.Mesh(
+        new THREE.PlaneGeometry(6.8, 1.7),
+        new THREE.MeshBasicMaterial({ map: createHallSignTexture(), toneMapped: false })
+      );
+      hallSign.name = 'HallSign';
+      hallSign.position.set(0, 4.2, -12.14);
+      shell.add(hallSign);
+
+      const doorX = -17.9;
+      const doorZ = 8.9;
+      const doorFrameMat = new THREE.MeshStandardMaterial({ color: 0x2b343b, roughness: 0.42, metalness: 0.5 });
+      const doorLeafMat = new THREE.MeshStandardMaterial({ color: 0x4a565f, roughness: 0.5, metalness: 0.45 });
+      const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.7, 2.1), doorFrameMat);
+      doorFrame.position.set(doorX - 0.02, 1.35, doorZ);
+      shell.add(doorFrame);
+      const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.46, 1.86), doorLeafMat);
+      doorLeaf.position.set(doorX + 0.04, 1.23, doorZ);
+      shell.add(doorLeaf);
+      const doorGlass = new THREE.Mesh(
+        new THREE.BoxGeometry(0.02, 0.5, 0.42),
+        new THREE.MeshStandardMaterial({ color: 0x1e3744, emissive: 0x0a1a22, emissiveIntensity: 0.6, roughness: 0.18, metalness: 0.5 })
+      );
+      doorGlass.position.set(doorX + 0.085, 1.82, doorZ);
+      shell.add(doorGlass);
+      const pushBar = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 1.5), railMat);
+      pushBar.position.set(doorX + 0.1, 1.02, doorZ);
+      shell.add(pushBar);
+      const exitSign = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.25, 0.39),
+        new THREE.MeshBasicMaterial({ map: createExitSignTexture(), toneMapped: false })
+      );
+      exitSign.name = 'ExitSign';
+      exitSign.rotation.y = Math.PI / 2;
+      exitSign.position.set(doorX + 0.07, 3.12, doorZ);
+      shell.add(exitSign);
+
+      const panel = new THREE.Group();
+      panel.position.set(-17.88, 0, -3.4);
+      const panelBody = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, 1.2, 1.0),
+        new THREE.MeshStandardMaterial({ color: 0x596670, roughness: 0.5, metalness: 0.4 })
+      );
+      panelBody.position.y = 1.8;
+      panel.add(panelBody);
+      const panelFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.86, 0.215),
+        new THREE.MeshStandardMaterial({ map: createTextPlateTexture('配电柜 LVP-B', '400V · 3PH · 200A'), roughness: 0.5, metalness: 0.2 })
+      );
+      panelFace.rotation.y = Math.PI / 2;
+      panelFace.position.set(0.092, 2.08, 0);
+      panel.add(panelFace);
+      const panelDanger = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.56, 0.14),
+        new THREE.MeshStandardMaterial({ map: createTextPlateTexture('高压危险', 'DANGER · 400V'), roughness: 0.5, metalness: 0.2 })
+      );
+      panelDanger.rotation.y = Math.PI / 2;
+      panelDanger.position.set(0.092, 1.6, 0);
+      panel.add(panelDanger);
+      [0x35d07f, 0xe6b23f, 0xd94c42].forEach((color, index) => {
+        const led = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.05, 0.12), new THREE.MeshBasicMaterial({ color }));
+        led.position.set(0.098, 1.84, -0.26 + index * 0.26);
+        panel.add(led);
+      });
+      shell.add(panel);
+
+      // 消防灭火瓶组（IG-541）：放在后墙右侧设备区。
+      const suppression = new THREE.Group();
+      suppression.name = 'FireSuppressionBank';
+      suppression.position.set(10.4, 0, -10.7);
+      const bottleMat = new THREE.MeshStandardMaterial({ color: 0xb32626, roughness: 0.4, metalness: 0.4 });
+      const valveMat = new THREE.MeshStandardMaterial({ color: 0x4d5962, roughness: 0.4, metalness: 0.65 });
+      const baseTray = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.1, 0.8), valveMat);
+      baseTray.position.y = 0.05;
+      suppression.add(baseTray);
+      for (let i = 0; i < 5; i += 1) {
+        const bx = -1.0 + i * 0.5;
+        const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 1.55, 16), bottleMat);
+        bottle.position.set(bx, 0.83, 0);
+        bottle.castShadow = true;
+        suppression.add(bottle);
+        const band = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.193, 0.193, 0.2, 16),
+          new THREE.MeshStandardMaterial({ color: 0xe8ecef, roughness: 0.6, metalness: 0.05 })
+        );
+        band.position.set(bx, 1.14, 0);
+        suppression.add(band);
+        const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.24, 12), valveMat);
+        valve.position.set(bx, 1.72, 0);
+        suppression.add(valve);
+        const drop = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 8), valveMat);
+        drop.position.set(bx, 1.92, 0);
+        suppression.add(drop);
+      }
+      const manifold = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.7, 10), bottleMat);
+      manifold.rotation.z = Math.PI / 2;
+      manifold.position.set(0, 2.03, 0);
+      suppression.add(manifold);
+      const suppressionPlate = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.9, 0.475),
+        new THREE.MeshStandardMaterial({ map: createTextPlateTexture('IG-541 灭火瓶组', 'FIRE SUPPRESSION · 5 × 80L'), roughness: 0.5, metalness: 0.2 })
+      );
+      suppressionPlate.position.set(10.4, 2.72, -12.12);
+      shell.add(suppressionPlate);
+      shell.add(suppression);
+
+      // 备件推车：放在左侧设备区，不进入机柜巡检通道。
+      const cart = new THREE.Group();
+      cart.name = 'SparePartsCart';
+      cart.position.set(-15.6, 0, 10.8);
+      const cartMetal = new THREE.MeshStandardMaterial({ color: 0x5e6b75, roughness: 0.45, metalness: 0.5 });
+      const cartTop = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.07, 0.95), cartMetal);
+      cartTop.position.y = 0.88;
+      cart.add(cartTop);
+      const cartShelf = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.05, 0.78), cartMetal);
+      cartShelf.position.y = 0.36;
+      cart.add(cartShelf);
+      for (const [lx, lz] of [[-0.82, -0.4], [0.82, -0.4], [-0.82, 0.4], [0.82, 0.4]]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.88, 0.06), cartMetal);
+        leg.position.set(lx, 0.44, lz);
+        cart.add(leg);
+      }
+      const cartonMat = new THREE.MeshStandardMaterial({ color: 0xe6eaed, roughness: 0.62, metalness: 0.05 });
+      const tapeMat = new THREE.MeshStandardMaterial({ color: 0x2d7bb5, roughness: 0.55, metalness: 0.1 });
+      const cartons = [
+        [-0.5, 0.995, 0.06],
+        [-0.5, 1.155, 0.06],
+        [0.14, 0.995, -0.04],
+        [0.52, 0.995, 0.08],
+      ];
+      for (const [cx, cy, cz] of cartons) {
+        const carton = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.43), cartonMat);
+        carton.position.set(cx, cy, cz);
+        carton.castShadow = true;
+        cart.add(carton);
+        const tape = new THREE.Mesh(new THREE.BoxGeometry(0.57, 0.012, 0.12), tapeMat);
+        tape.position.set(cx, cy + 0.086, cz);
+        cart.add(tape);
+      }
+      const toolbox = new THREE.Mesh(
+        new THREE.BoxGeometry(0.44, 0.24, 0.3),
+        new THREE.MeshStandardMaterial({ color: 0x9a2f2a, roughness: 0.5, metalness: 0.3 })
+      );
+      toolbox.position.set(0.14, 1.195, -0.04);
+      toolbox.castShadow = true;
+      cart.add(toolbox);
+      shell.add(cart);
+
+      facilityGroup.add(shell);
     }
 
     function createAvatar() {
@@ -18949,9 +19537,9 @@ const SCENARIO_REVIEWS = {
         new THREE.MeshStandardMaterial({
           map: createAntiStaticFloorTexture(),
           color: 0xffffff,
-          metalness: 0.2,
-          roughness: 0.5,
-          envMapIntensity: 0.45,
+          metalness: 0.28,
+          roughness: 0.42,
+          envMapIntensity: 0.6,
         })
       );
       floor.name = 'AntiStaticFloor';
@@ -18963,6 +19551,7 @@ const SCENARIO_REVIEWS = {
 
       // 地面局部露出防静电地板下的走线槽。
       createUnderfloorCableTrench();
+      createFloorMarkings();
     }
 
     function createUnderfloorCableTrench() {
@@ -19734,6 +20323,37 @@ const SCENARIO_REVIEWS = {
         }
       }
 
+      // v31：机柜底部接触阴影，让机柜在防静电地板上“落地”。
+      const contactShadowGeometry = new THREE.PlaneGeometry(2.55, 3.05);
+      contactShadowGeometry.rotateX(-Math.PI / 2);
+      const contactShadowMaterial = new THREE.MeshBasicMaterial({
+        map: createContactShadowTexture(),
+        transparent: true,
+        opacity: 0.62,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const rackContactShadows = new THREE.InstancedMesh(
+        contactShadowGeometry,
+        contactShadowMaterial,
+        totalRacks
+      );
+      rackContactShadows.name = 'RackContactShadows';
+      rackContactShadows.frustumCulled = false;
+      const contactShadowMatrix = new THREE.Matrix4();
+      let contactShadowIndex = 0;
+      for (let row = 0; row < CONFIG.rows; row += 1) {
+        for (let col = 0; col < CONFIG.racksPerRow; col += 1) {
+          const x = (col - (CONFIG.racksPerRow - 1) / 2) * CONFIG.spacingX;
+          const z = (row - (CONFIG.rows - 1) / 2) * CONFIG.spacingZ;
+          contactShadowMatrix.makeTranslation(x, 0.008, z);
+          rackContactShadows.setMatrixAt(contactShadowIndex, contactShadowMatrix);
+          contactShadowIndex += 1;
+        }
+      }
+      rackContactShadows.instanceMatrix.needsUpdate = true;
+      scene.add(rackContactShadows);
+
       // v5：两条冷通道各铺一条黄黑漏水检测绳；4 个温湿度传感器在通道两端
       const leakTex = createLeakRopeTexture();
       for (const cz of [-4.6, 4.6]) {
@@ -20041,7 +20661,7 @@ const SCENARIO_REVIEWS = {
         controls.target.copy(fpsSavedTarget);
       }
       controls.enabled = true;
-      renderer.toneMappingExposure = 0.96;
+      renderer.toneMappingExposure = 1.04;
       controls.update();
 
       if (ceilingGroup) {
