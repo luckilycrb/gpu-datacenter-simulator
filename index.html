@@ -3466,66 +3466,391 @@
 </head>
 
 <body>
-  <!-- 入门口令门槛 -->
-  <style>
-    #pass-gate{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(900px 520px at 50% 32%,rgba(45,110,175,.38),transparent 65%),radial-gradient(700px 500px at 85% 90%,rgba(31,84,140,.28),transparent 60%),linear-gradient(160deg,#0b121b 0%,#101a26 55%,#0d1520 100%);font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;transition:opacity .35s ease}
-    #pass-gate::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(96,150,200,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(96,150,200,.07) 1px,transparent 1px);background-size:44px 44px;-webkit-mask-image:radial-gradient(ellipse at center,#000 30%,transparent 78%);mask-image:radial-gradient(ellipse at center,#000 30%,transparent 78%);pointer-events:none}
-    #pass-gate.leaving{opacity:0;pointer-events:none}
-    .pass-card{position:relative;width:min(380px,100%);padding:42px 38px 34px;text-align:center;color:#dbe9f5;background:rgba(18,29,41,.88);border:1px solid rgba(92,146,190,.45);border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.55),inset 0 1px 0 rgba(160,200,235,.14);backdrop-filter:blur(14px)}
-    .pass-mark{width:54px;height:54px;margin:0 auto 18px;border-radius:14px;background:linear-gradient(145deg,#2f7fc4,#174a78);box-shadow:0 10px 26px rgba(47,127,196,.45),inset 0 0 0 1px rgba(170,215,255,.35);display:flex;align-items:center;justify-content:center;font-size:25px}
-    .pass-card h2{margin:0 0 8px;font-size:26px;letter-spacing:.14em;font-weight:700;color:#eef6fd}
-    .pass-card p{margin:0 0 26px;font-size:14px;color:#93aec4;letter-spacing:.06em}
-    #pass-form{display:flex;flex-direction:column;gap:12px}
-    #pass-input{background:#0e1824;border:1px solid #35526e;border-radius:10px;padding:13px 16px;font-size:16px;color:#e8f2fa;text-align:center;letter-spacing:.18em;outline:none;transition:border-color .2s,box-shadow .2s}
-    #pass-input:focus{border-color:#4d9fe8;box-shadow:0 0 0 3px rgba(77,159,232,.22)}
-    #pass-input::placeholder{color:#5f7a92;letter-spacing:.06em}
-    #pass-btn{padding:13px;border:0;border-radius:10px;background:linear-gradient(180deg,#3d8fd6,#2570b3);color:#fff;font-size:16px;font-weight:600;letter-spacing:.3em;text-indent:.3em;cursor:pointer;box-shadow:0 10px 24px rgba(37,112,179,.4);transition:filter .2s,transform .15s}
-    #pass-btn:hover{filter:brightness(1.12)}
-    #pass-btn:active{transform:translateY(1px)}
-    #pass-error{min-height:20px;margin:14px 0 0;font-size:14px;color:#ff8f8f}
-    @keyframes pass-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-9px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
-    .pass-card.shake{animation:pass-shake .4s ease}
-  </style>
-  <div id="pass-gate" role="dialog" aria-modal="true" aria-label="输入口令进入模拟器">
-    <div class="pass-card" id="pass-card">
-      <div class="pass-mark" aria-hidden="true">🔒</div>
-      <h2>GPU 智算中心</h2>
-      <p>输入口令进入模拟器</p>
-      <form id="pass-form">
-        <input id="pass-input" type="password" placeholder="请输入口令" autocomplete="current-password">
-        <button id="pass-btn" type="submit">进入</button>
-      </form>
-      <p id="pass-error" role="alert"></p>
+<!-- GPU 智算中心口令验证入口 -->
+<div id="gpu-auth-overlay">
+  <div class="auth-bg-grid"></div>
+  <div class="auth-glow"></div>
+
+  <div class="auth-panel">
+    <div class="auth-logo">
+      <div class="gpu-chip">
+        <span>GPU</span>
+      </div>
+    </div>
+
+    <div class="auth-tag">GPU COMPUTING CENTER · SIMULATOR</div>
+
+    <h1>智算中心控制平台</h1>
+    <p class="auth-subtitle">GPU 集群运维与故障模拟实验环境</p>
+
+    <div class="auth-divider">
+      <span></span>
+      <i>SECURITY VERIFICATION</i>
+      <span></span>
+    </div>
+
+    <div class="auth-input-group">
+      <label for="gpu-access-code">ACCESS PASSWORD / 访问口令</label>
+      <div class="auth-input-wrap">
+        <span class="auth-lock">▣</span>
+        <input
+          id="gpu-access-code"
+          type="password"
+          placeholder="请输入访问口令"
+          autocomplete="off"
+        />
+        <span class="auth-status-dot"></span>
+      </div>
+    </div>
+
+    <div id="gpu-auth-error" class="auth-error">
+      <span>⚠</span>
+      <span id="gpu-auth-error-text">口令错误，请重新输入</span>
+    </div>
+
+    <button id="gpu-auth-submit" type="button">
+      <span>验证身份并进入系统</span>
+      <span class="auth-arrow">→</span>
+    </button>
+
+    <div class="auth-footer">
+      <span>● SYSTEM ONLINE</span>
+      <span>SECURE ACCESS</span>
+    </div>
+
+    <div class="auth-copyright">
+      GPU INTELLIGENCE CENTER © 2026
     </div>
   </div>
-  <script>
-    (function () {
-      var gate = document.getElementById('pass-gate');
-      try {
-        if (sessionStorage.getItem('gpu-sim-pass') === 'ok') { gate.remove(); return; }
-      } catch (e) {}
-      var form = document.getElementById('pass-form');
-      var input = document.getElementById('pass-input');
-      var error = document.getElementById('pass-error');
-      var card = document.getElementById('pass-card');
-      setTimeout(function () { input.focus(); }, 50);
-      form.addEventListener('submit', function (ev) {
-        ev.preventDefault();
-        if (input.value === 'luckcrb') {
-          try { sessionStorage.setItem('gpu-sim-pass', 'ok'); } catch (e) {}
-          gate.classList.add('leaving');
-          setTimeout(function () { gate.remove(); }, 380);
-        } else {
-          error.textContent = '口令不对';
-          card.classList.remove('shake');
-          void card.offsetWidth;
-          card.classList.add('shake');
-          input.select();
-        }
-      });
-    })();
-  </script>
+</div>
 
+<style>
+#gpu-auth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 999999;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 45%, #102c50 0%, #081629 45%, #030914 100%);
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #e8f4ff;
+}
+
+.auth-bg-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(42, 130, 220, .08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(42, 130, 220, .08) 1px, transparent 1px);
+  background-size: 42px 42px;
+  mask-image: linear-gradient(to bottom, transparent, black, transparent);
+  pointer-events: none;
+}
+
+.auth-glow {
+  position: absolute;
+  width: 500px;
+  height: 500px;
+  border-radius: 50%;
+  background: #0879ff;
+  filter: blur(180px);
+  opacity: .12;
+  pointer-events: none;
+}
+
+.auth-panel {
+  position: relative;
+  width: 410px;
+  max-width: calc(100vw - 40px);
+  padding: 42px 38px 28px;
+  box-sizing: border-box;
+  background: rgba(9, 25, 46, .88);
+  border: 1px solid rgba(74, 157, 255, .28);
+  border-radius: 16px;
+  box-shadow:
+    0 0 60px rgba(0, 105, 255, .12),
+    inset 0 0 30px rgba(30, 110, 200, .04);
+  backdrop-filter: blur(18px);
+  animation: authAppear .6s ease;
+}
+
+@keyframes authAppear {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.auth-logo {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.gpu-chip {
+  width: 65px;
+  height: 65px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #299aff;
+  border-radius: 13px;
+  background: linear-gradient(145deg, #123c69, #07172b);
+  box-shadow: 0 0 25px rgba(0, 145, 255, .3);
+  color: #55c5ff;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.auth-tag {
+  text-align: center;
+  color: #45baff;
+  font-size: 10px;
+  letter-spacing: 2.5px;
+  margin-bottom: 12px;
+}
+
+.auth-panel h1 {
+  text-align: center;
+  font-size: 25px;
+  font-weight: 650;
+  letter-spacing: 2px;
+  margin: 0 0 10px;
+}
+
+.auth-subtitle {
+  text-align: center;
+  color: #819bb9;
+  font-size: 12px;
+  margin: 0;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 32px 0;
+  color: #6384a7;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+}
+
+.auth-divider span {
+  height: 1px;
+  flex: 1;
+  background: rgba(82, 153, 220, .2);
+}
+
+.auth-input-group label {
+  display: block;
+  margin-bottom: 10px;
+  color: #a6c2df;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.auth-input-wrap {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  padding: 0 14px;
+  background: rgba(2, 12, 25, .7);
+  border: 1px solid #244565;
+  border-radius: 7px;
+  transition: .25s;
+}
+
+.auth-input-wrap:focus-within {
+  border-color: #299aff;
+  box-shadow: 0 0 15px rgba(41, 154, 255, .15);
+}
+
+.auth-lock {
+  color: #48aaff;
+  margin-right: 12px;
+}
+
+.auth-input-wrap input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #eaf6ff;
+  font-size: 14px;
+  letter-spacing: 2px;
+}
+
+.auth-input-wrap input::placeholder {
+  color: #526c88;
+  letter-spacing: 0;
+}
+
+.auth-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #268dff;
+  box-shadow: 0 0 8px #268dff;
+}
+
+.auth-error {
+  display: none;
+  margin-top: 12px;
+  color: #ff7373;
+  font-size: 12px;
+  align-items: center;
+  gap: 7px;
+}
+
+.auth-error.show {
+  display: flex;
+}
+
+.auth-panel button {
+  width: 100%;
+  height: 48px;
+  margin-top: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: none;
+  border-radius: 7px;
+  background: linear-gradient(100deg, #0877e9, #159fff);
+  color: white;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: .25s;
+}
+
+.auth-panel button:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 5px 25px rgba(0, 130, 255, .4);
+}
+
+.auth-arrow {
+  font-size: 19px;
+}
+
+.auth-footer {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 30px;
+  padding-top: 17px;
+  border-top: 1px solid rgba(90, 145, 200, .15);
+  color: #6387a9;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+
+.auth-footer span:first-child {
+  color: #36c99a;
+}
+
+.auth-copyright {
+  margin-top: 18px;
+  text-align: center;
+  color: #405b78;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+
+.auth-panel.shake {
+  animation: authShake .35s ease;
+}
+
+@keyframes authShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-7px); }
+  50% { transform: translateX(7px); }
+  75% { transform: translateX(-4px); }
+}
+
+@media (max-width: 480px) {
+  .auth-panel {
+    padding: 35px 25px 25px;
+  }
+}
+</style>
+
+<script>
+(function () {
+  const PASSWORD = "luckcrb";
+  const STORAGE_KEY = "gpu_simulator_verified";
+
+  const overlay = document.getElementById("gpu-auth-overlay");
+  const input = document.getElementById("gpu-access-code");
+  const submit = document.getElementById("gpu-auth-submit");
+  const error = document.getElementById("gpu-auth-error");
+  const errorText = document.getElementById("gpu-auth-error-text");
+  const panel = overlay.querySelector(".auth-panel");
+
+  // 同一浏览器会话验证过后，刷新不再拦截
+  try {
+    if (sessionStorage.getItem(STORAGE_KEY) === "true") {
+      overlay.remove();
+      return;
+    }
+  } catch (e) {
+    console.warn("sessionStorage 不可用");
+  }
+
+  function verifyPassword() {
+    const value = input.value.trim();
+
+    if (value === PASSWORD) {
+      try {
+        sessionStorage.setItem(STORAGE_KEY, "true");
+      } catch (e) {
+        console.warn("无法保存验证状态");
+      }
+
+      error.classList.remove("show");
+      submit.innerHTML = "<span>验证成功，正在进入系统...</span> ✓";
+
+      setTimeout(() => {
+        overlay.style.transition = "opacity .4s ease";
+        overlay.style.opacity = "0";
+
+        setTimeout(() => overlay.remove(), 400);
+      }, 300);
+
+    } else {
+      errorText.textContent = value
+        ? "访问口令错误，请重新输入"
+        : "请输入访问口令";
+
+      error.classList.add("show");
+
+      panel.classList.remove("shake");
+      void panel.offsetWidth;
+      panel.classList.add("shake");
+
+      input.value = "";
+      input.focus();
+    }
+  }
+
+  submit.addEventListener("click", verifyPassword);
+
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+      verifyPassword();
+    }
+  });
+
+  input.addEventListener("input", function () {
+    error.classList.remove("show");
+  });
+
+  input.focus();
+})();
+</script>
   <div id="scene-root"></div>
   <div class="vignette" aria-hidden="true"></div>
 
