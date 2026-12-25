@@ -3466,6 +3466,66 @@
 </head>
 
 <body>
+  <!-- 入门口令门槛 -->
+  <style>
+    #pass-gate{position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(900px 520px at 50% 32%,rgba(45,110,175,.38),transparent 65%),radial-gradient(700px 500px at 85% 90%,rgba(31,84,140,.28),transparent 60%),linear-gradient(160deg,#0b121b 0%,#101a26 55%,#0d1520 100%);font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;transition:opacity .35s ease}
+    #pass-gate::before{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(96,150,200,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(96,150,200,.07) 1px,transparent 1px);background-size:44px 44px;-webkit-mask-image:radial-gradient(ellipse at center,#000 30%,transparent 78%);mask-image:radial-gradient(ellipse at center,#000 30%,transparent 78%);pointer-events:none}
+    #pass-gate.leaving{opacity:0;pointer-events:none}
+    .pass-card{position:relative;width:min(380px,100%);padding:42px 38px 34px;text-align:center;color:#dbe9f5;background:rgba(18,29,41,.88);border:1px solid rgba(92,146,190,.45);border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.55),inset 0 1px 0 rgba(160,200,235,.14);backdrop-filter:blur(14px)}
+    .pass-mark{width:54px;height:54px;margin:0 auto 18px;border-radius:14px;background:linear-gradient(145deg,#2f7fc4,#174a78);box-shadow:0 10px 26px rgba(47,127,196,.45),inset 0 0 0 1px rgba(170,215,255,.35);display:flex;align-items:center;justify-content:center;font-size:25px}
+    .pass-card h2{margin:0 0 8px;font-size:26px;letter-spacing:.14em;font-weight:700;color:#eef6fd}
+    .pass-card p{margin:0 0 26px;font-size:14px;color:#93aec4;letter-spacing:.06em}
+    #pass-form{display:flex;flex-direction:column;gap:12px}
+    #pass-input{background:#0e1824;border:1px solid #35526e;border-radius:10px;padding:13px 16px;font-size:16px;color:#e8f2fa;text-align:center;letter-spacing:.18em;outline:none;transition:border-color .2s,box-shadow .2s}
+    #pass-input:focus{border-color:#4d9fe8;box-shadow:0 0 0 3px rgba(77,159,232,.22)}
+    #pass-input::placeholder{color:#5f7a92;letter-spacing:.06em}
+    #pass-btn{padding:13px;border:0;border-radius:10px;background:linear-gradient(180deg,#3d8fd6,#2570b3);color:#fff;font-size:16px;font-weight:600;letter-spacing:.3em;text-indent:.3em;cursor:pointer;box-shadow:0 10px 24px rgba(37,112,179,.4);transition:filter .2s,transform .15s}
+    #pass-btn:hover{filter:brightness(1.12)}
+    #pass-btn:active{transform:translateY(1px)}
+    #pass-error{min-height:20px;margin:14px 0 0;font-size:14px;color:#ff8f8f}
+    @keyframes pass-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-9px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+    .pass-card.shake{animation:pass-shake .4s ease}
+  </style>
+  <div id="pass-gate" role="dialog" aria-modal="true" aria-label="输入口令进入模拟器">
+    <div class="pass-card" id="pass-card">
+      <div class="pass-mark" aria-hidden="true">🔒</div>
+      <h2>GPU 智算中心</h2>
+      <p>输入口令进入模拟器</p>
+      <form id="pass-form">
+        <input id="pass-input" type="password" placeholder="请输入口令" autocomplete="current-password">
+        <button id="pass-btn" type="submit">进入</button>
+      </form>
+      <p id="pass-error" role="alert"></p>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var gate = document.getElementById('pass-gate');
+      try {
+        if (sessionStorage.getItem('gpu-sim-pass') === 'ok') { gate.remove(); return; }
+      } catch (e) {}
+      var form = document.getElementById('pass-form');
+      var input = document.getElementById('pass-input');
+      var error = document.getElementById('pass-error');
+      var card = document.getElementById('pass-card');
+      setTimeout(function () { input.focus(); }, 50);
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        if (input.value === 'luckcrb') {
+          try { sessionStorage.setItem('gpu-sim-pass', 'ok'); } catch (e) {}
+          gate.classList.add('leaving');
+          setTimeout(function () { gate.remove(); }, 380);
+        } else {
+          error.textContent = '口令不对';
+          card.classList.remove('shake');
+          void card.offsetWidth;
+          card.classList.add('shake');
+          input.select();
+        }
+      });
+    })();
+  </script>
+
   <div id="scene-root"></div>
   <div class="vignette" aria-hidden="true"></div>
 
